@@ -7,7 +7,7 @@
   // 每個分頁每一欄的顯示格式，跟真正的 Google Sheets 設定一樣
   var FORMATS = {
     '旅行': ['text', 'text', 'date', 'date', 'text', 'text'],
-    '地點': ['text', 'text', 'text', 'text', 'coord', 'coord', 'text', 'date', 'int', 'time', 'text'],
+    '地點': ['text', 'text', 'text', 'text', 'coord', 'coord', 'text', 'date', 'int', 'time', 'text', 'text'],
     '費用': ['text', 'text', 'date', 'text', 'text', 'money', 'text', 'text', 'money'],
     '行李': ['text', 'text', 'text', 'text', 'text', 'check']
   };
@@ -92,6 +92,9 @@
       result.push(line);
     }
     return result;
+  };
+  FakeRange.prototype.getDisplayValue = function () {
+    return this.getDisplayValues()[0][0];
   };
   FakeRange.prototype.setValues = function (values) {
     var rows = data[this.sheet.name];
@@ -180,7 +183,7 @@
       withSuccessHandler: function (f) { return makeRunner(f, onFailure); },
       withFailureHandler: function (f) { return makeRunner(onSuccess, f); }
     };
-    var names = ['getData', 'saveItem', 'deleteItem', 'savePlaceOrder', 'addPackingTemplate', 'searchPlaces'];
+    var names = ['getData', 'saveItem', 'saveItems', 'deleteItem', 'savePlaceOrder', 'addPackingTemplate', 'searchPlaces'];
     names.forEach(function (name) {
       runner[name] = function () {
         var args = JSON.parse(JSON.stringify(Array.prototype.slice.call(arguments)));

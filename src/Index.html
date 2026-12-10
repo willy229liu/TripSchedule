@@ -280,6 +280,7 @@
       max-width: 90vw;
     }
 
+    .route-arrow { width: 16px; height: 16px; font-size: 14px; line-height: 16px; text-align: center; text-shadow: 0 0 2px #fff, 0 0 2px #fff; }
     .marker-pin {
       width: 26px;
       height: 26px;
@@ -368,7 +369,10 @@
           </div>
           <div class="muted add-target" id="add-target"></div>
           <div class="search-results" id="search-results"></div>
-          <div style="margin-top:6px"><button class="btn small" id="btn-manual-place">手動新增地點</button></div>
+          <div class="row" style="margin-top:6px;gap:6px">
+            <button class="btn small" id="btn-manual-place">手動新增地點</button>
+            <button class="btn small" id="btn-add-transport">＋ 新增交通（起點→終點）</button>
+          </div>
         </div>
         <div id="plan-days"></div>
       </div>
@@ -964,6 +968,7 @@ function renderMap() {
   var groups = [''];
   for (var i = 0; i < days.length; i++) groups.push(days[i]);
 
+  var lastPoint = null; // 前一天最後一個地點，用來跟下一天的第一個地點連線
   for (var g = 0; g < groups.length; g++) {
     var date = groups[g];
     var list = placesOfDay(date);
@@ -984,10 +989,45 @@ function renderMap() {
       markers[place.id] = marker;
       if (date !== '') line.push(latlng);
     }
-    if (line.length > 1) {
-      L.polyline(line, { color: color, weight: 3, opacity: 0.7, dashArray: '6 6' }).addTo(mapLayer);
+    if (line.length === 0) continue;
+
+    // 前一天的最後一站 → 今天的第一站：虛線
+    if (lastPoint) {
+      drawRouteLine([lastPoint, line[0]], color, true);
     }
+    // 同一天的每一站依順序連起來：實線
+    for (var k = 1; k < line.length; k++) {
+      drawRouteLine([line[k - 1], line[k]], color, false);
+    }
+    lastPoint = line[line.length - 1];
   }
+}
+
+// 畫一段路線，中間加一個箭頭表示方向
+function drawRouteLine(points, color, dashed) {
+  var options = { color: color, weight: 4, opacity: 0.8 };
+  if (dashed) {
+    options.weight = 3;
+    options.opacity = 0.6;
+    options.dashArray = '8 8';
+  }
+  L.polyline(points, options).addTo(mapLayer);
+
+  // 兩個點一樣就不畫箭頭
+  if (points[0][0] === points[1][0] && points[0][1] === points[1][1]) return;
+
+  // 用地圖投影後的座標算角度，這樣縮放地圖時箭頭方向也是對的
+  var a = map.project(points[0], 0);
+  var b = map.project(points[1], 0);
+  var angle = Math.atan2(b.y - a.y, b.x - a.x) * 180 / Math.PI;
+  var middle = [(points[0][0] + points[1][0]) / 2, (points[0][1] + points[1][1]) / 2];
+  var icon = L.divIcon({
+    className: '',
+    html: '<div class="route-arrow" style="color:' + color + ';transform:rotate(' + angle + 'deg)">➤</div>',
+    iconSize: [16, 16],
+    iconAnchor: [8, 8]
+  });
+  L.marker(middle, { icon: icon, interactive: false, keyboard: false }).addTo(mapLayer);
 }
 
 function fitPoints(list) {
@@ -1461,6 +1501,8 @@ var formState = null;
 
 function openForm(options) {
   formState = options;
+  formState.picked = {};        // 表單裡搜尋並選好的地點
+  formState.searchResults = {}; // 表單裡每個搜尋框的搜尋結果
   var values = options.values || {};
   var html = '<h2>' + esc(options.title) + '</h2>';
   for (var i = 0; i < options.fields.length; i++) {
@@ -1486,6 +1528,14 @@ function openForm(options) {
       html += '</div>';
     } else if (field.type === 'textarea') {
       html += '<textarea name="' + field.key + '">' + esc(value) + '</textarea>';
+    } else if (field.type === 'placeSearch') {
+      // 可以搜尋地點的欄位：輸入名稱 → 按搜尋 → 從結果裡選一個
+      html += '<div class="row"><input type="text" class="grow" name="' + field.key + '" value="' + esc(value) + '"';
+      html += ' placeholder="' + esc(field.placeholder || '') + '"';
+      html += ' onkeydown="if (event.key === \'Enter\') { formSearchPlace(\'' + field.key + '\'); return false; }">';
+      html += '<button type="button" class="btn small" onclick="formSearchPlace(\'' + field.key + '\')">搜尋</button></div>';
+      html += '<div class="muted" id="pick-' + field.key + '"></div>';
+      html += '<div class="search-results" id="results-' + field.key + '"></div>';
     } else {
       var step = field.type === 'number' ? ' step="0.01" inputmode="decimal"' : '';
       html += '<input type="' + field.type + '" name="' + field.key + '" value="' + esc(value) + '"' + step + '>';
@@ -1521,6 +1571,17 @@ function formSave() {
         if (boxes[j].checked) list.push(boxes[j].value);
       }
       values[field.key] = list;
+    } else if (field.type === 'placeSearch') {
+      // 有從搜尋結果選的話用選的地點（有座標）；只打字沒搜尋的話，只有名稱
+      var text = sheet.querySelector('[name="' + field.key + '"]').value.trim();
+      var picked = formState.picked[field.key];
+      if (picked && picked.name === text) {
+        values[field.key] = picked;
+      } else if (text !== '') {
+        values[field.key] = { name: text, address: '', lat: '', lng: '' };
+      } else {
+        values[field.key] = '';
+      }
     } else {
       values[field.key] = sheet.querySelector('[name="' + field.key + '"]').value.trim();
     }
@@ -1538,7 +1599,8 @@ function formSave() {
 }
 
 function formDelete() {
-  if (!confirm('確定要刪除嗎？刪除後不能復原。')) return;
+  var message = formState.deleteMessage || '確定要刪除嗎？刪除後不能復原。';
+  if (!confirm(message)) return;
   formState.onDelete();
   closeForm();
 }
@@ -1623,12 +1685,15 @@ function openPlaceForm(place) {
     categoryOptions.push({ value: PLACE_CATEGORIES[j], label: PLACE_CATEGORIES[j] });
   }
   var values = place ? Object.assign({}, place, { date: dayOf(place) }) : { category: '景點', date: state.selectedDay || '' };
+  var linked = linkedPlaceOf(place);
+  var nameHelp = linked ? '這站跟「' + linked.name + '」是同一趟交通，刪除時會一起刪除。' : '';
 
   openForm({
     title: place ? '編輯地點' : '新增地點',
     values: values,
+    deleteMessage: linked ? '這站跟「' + linked.name + '」是同一趟交通，兩站會一起刪除。確定要刪除嗎？' : '',
     fields: [
-      { key: 'name', label: '名稱', type: 'text', required: true },
+      { key: 'name', label: '名稱', type: 'text', required: true, help: nameHelp },
       { key: 'date', label: '哪一天', type: 'select', options: dayOptions },
       { key: 'time', label: '時間', type: 'time' },
       { key: 'category', label: '分類', type: 'select', options: categoryOptions },
@@ -1647,7 +1712,8 @@ function openPlaceForm(place) {
         date: v.date,
         order: place ? place.order : placesOfDay(v.date).length + 1,
         time: v.time,
-        note: v.note
+        note: v.note,
+        linkId: place ? place.linkId : ''
       };
       // 換了日期就排到那天的最後
       if (place && v.date !== dayOf(place)) {
@@ -1658,6 +1724,126 @@ function openPlaceForm(place) {
     onDelete: place ? function () {
       call('deleteItem', ['places', place.id, state.tripId], setData);
     } : null
+  });
+}
+
+// 表單裡的地點搜尋
+function formSearchPlace(key) {
+  var input = document.querySelector('#modal-sheet [name="' + key + '"]');
+  var query = input.value.trim();
+  if (query === '') return;
+  var box = document.getElementById('results-' + key);
+  box.innerHTML = '<div class="muted">搜尋中…</div>';
+  call('searchPlaces', [query], function (results) {
+    if (!formState) return;
+    formState.searchResults[key] = results;
+    var html = '';
+    if (results.length === 0) {
+      html = '<div class="muted">找不到結果。可以直接用這個名稱儲存，只是地圖上不會顯示。</div>';
+    }
+    for (var i = 0; i < results.length; i++) {
+      html += '<div class="result"><div class="grow"><div><b>' + esc(results[i].name) + '</b></div>';
+      html += '<div class="muted">' + esc(results[i].address) + '</div></div>';
+      html += '<button type="button" class="btn small primary" onclick="formPickPlace(\'' + key + '\', ' + i + ')">選這個</button></div>';
+    }
+    box.innerHTML = html;
+  });
+}
+
+function formPickPlace(key, index) {
+  var r = formState.searchResults[key][index];
+  formState.picked[key] = r;
+  document.querySelector('#modal-sheet [name="' + key + '"]').value = r.name;
+  document.getElementById('pick-' + key).innerHTML = '✓ 已選：' + esc(r.name) + ' · ' + esc(r.address);
+  document.getElementById('results-' + key).innerHTML = '';
+}
+
+// 某一天第一站的順序數字；那天沒有地點的話回傳 1
+function firstOrderOfDay(date) {
+  var list = placesOfDay(date);
+  if (list.length === 0) return 1;
+  return Number(list[0].order || 0);
+}
+
+// 找出跟這個地點連動的另一站（交通的起點或終點）
+function linkedPlaceOf(place) {
+  if (!place || !place.linkId) return null;
+  for (var i = 0; i < state.places.length; i++) {
+    var other = state.places[i];
+    if (other.linkId === place.linkId && other.id !== place.id) return other;
+  }
+  return null;
+}
+
+// ---------- 交通表單：一次新增起點和終點兩站 ----------
+function openTransportForm() {
+  var trip = currentTrip();
+  if (!trip) {
+    toast('請先建立一個旅行');
+    return;
+  }
+  var days = listDays(trip);
+  var dayOptions = [{ value: '', label: '未安排' }];
+  for (var i = 0; i < days.length; i++) {
+    dayOptions.push({ value: days[i], label: '第 ' + (i + 1) + ' 天（' + formatDay(days[i]) + '）' });
+  }
+
+  openForm({
+    title: '新增交通',
+    values: { date: state.selectedDay || '', toDate: state.selectedDay || '' },
+    fields: [
+      { key: 'title', label: '班次／名稱', type: 'text', help: '例如：AA 2245 航班、新幹線 Hikari 503' },
+      { key: 'from', label: '起點', type: 'placeSearch', required: true, placeholder: '例如：芝加哥 歐海爾機場' },
+      { key: 'date', label: '出發日期', type: 'select', options: dayOptions },
+      { key: 'fromTime', label: '出發時間', type: 'time' },
+      { key: 'to', label: '終點', type: 'placeSearch', required: true, placeholder: '例如：聖地牙哥國際機場' },
+      { key: 'toDate', label: '抵達日期', type: 'select', options: dayOptions, help: '紅眼班機或過夜火車，抵達日期選隔天' },
+      { key: 'toTime', label: '抵達時間', type: 'time' },
+      { key: 'note', label: '備註', type: 'textarea', help: '例如：訂位代號' }
+    ],
+    onSave: function (v) {
+      var date = v.date;
+      var toDate = v.toDate;
+      if (date !== '' && toDate !== '' && toDate < date) return '抵達日期不能早於出發日期';
+      if (date !== '' && toDate === date && v.fromTime && v.toTime && v.toTime < v.fromTime) {
+        return '抵達時間比出發時間早，如果是隔天抵達，請把抵達日期改成隔天';
+      }
+      var count = placesOfDay(date).length;
+      var title = v.title ? v.title + ' ' : '';
+
+      var startNote = title + '出發，前往 ' + v.to.name;
+      if (v.note) startNote = startNote + '。' + v.note;
+      var start = {
+        tripId: state.tripId,
+        name: v.from.name,
+        address: v.from.address,
+        lat: v.from.lat,
+        lng: v.from.lng,
+        category: '交通',
+        date: date,
+        order: count + 1,
+        time: v.fromTime,
+        note: startNote
+      };
+      var end = {
+        tripId: state.tripId,
+        name: v.to.name,
+        address: v.to.address,
+        lat: v.to.lat,
+        lng: v.to.lng,
+        category: '交通',
+        date: toDate,
+        // 同一天就排在起點後面；不同天（例如紅眼班機）就排在抵達那天的第一站
+        order: toDate === date ? count + 2 : firstOrderOfDay(toDate) - 1,
+        time: v.toTime,
+        note: title + '抵達，從 ' + v.from.name + ' 出發'
+      };
+      call('saveItems', ['places', [start, end], true], function (data) {
+        setData(data);
+        toast('已加入交通：' + v.from.name + ' → ' + v.to.name);
+        fitPoints([start, end]);
+      });
+    }
   });
 }
 
@@ -1797,6 +1983,9 @@ function start() {
   });
   document.getElementById('btn-manual-place').addEventListener('click', function () {
     openPlaceForm(null);
+  });
+  document.getElementById('btn-add-transport').addEventListener('click', function () {
+    openTransportForm();
   });
   document.getElementById('modal').addEventListener('click', function (event) {
     if (event.target.id === 'modal') closeForm();

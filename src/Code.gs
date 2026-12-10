@@ -12,7 +12,7 @@ var TABLES = {
   },
   places: {
     sheet: '地點',
-    fields: ['id', 'tripId', 'name', 'address', 'lat', 'lng', 'category', 'date', 'order', 'time', 'note']
+    fields: ['id', 'tripId', 'name', 'address', 'lat', 'lng', 'category', 'date', 'order', 'time', 'note', 'linkId']
   },
   expenses: {
     sheet: '費用',
@@ -203,12 +203,33 @@ function saveItem(tableName, item) {
   });
 }
 
+// 一次新增好幾筆資料（例如交通的起點和終點），全部寫完才回傳
+// linkTogether 是 true 的話，這幾筆會共用一個 linkId，刪除其中一筆時會一起刪除
+function saveItems(tableName, items, linkTogether) {
+  return withLock(function () {
+    var sheet = getSheet(tableName);
+    var tripId = '';
+    var linkId = linkTogether ? Utilities.getUuid() : '';
+    for (var i = 0; i < items.length; i++) {
+      items[i].id = Utilities.getUuid();
+      if (linkId) items[i].linkId = linkId;
+      sheet.appendRow(toRow(tableName, items[i]));
+      tripId = items[i].tripId;
+    }
+    return getData(tripId);
+  });
+}
+
 // 刪除一筆資料。刪除旅行時，也會刪掉它的地點、費用和行李
 function deleteItem(tableName, id, tripId) {
   return withLock(function () {
     var row = findRow(tableName, id);
     if (row !== -1) {
-      getSheet(tableName).deleteRow(row);
+      if (tableName === 'places') {
+        deleteLinkedPlaces(row);
+      } else {
+        getSheet(tableName).deleteRow(row);
+      }
     }
     if (tableName === 'trips') {
       deleteRowsOfTrip('places', id);
@@ -218,6 +239,25 @@ function deleteItem(tableName, id, tripId) {
     }
     return getData(tripId);
   });
+}
+
+// 刪除一個地點；如果它是交通的起點或終點，連同另一站一起刪除
+function deleteLinkedPlaces(row) {
+  var sheet = getSheet('places');
+  var linkColumn = TABLES.places.fields.indexOf('linkId') + 1;
+  var linkId = sheet.getRange(row, linkColumn).getDisplayValue();
+  if (!linkId) {
+    sheet.deleteRow(row);
+    return;
+  }
+  var lastRow = sheet.getLastRow();
+  var links = sheet.getRange(2, linkColumn, lastRow - 1, 1).getDisplayValues();
+  // 從最下面往上刪，這樣列號不會亂掉
+  for (var i = links.length - 1; i >= 0; i--) {
+    if (links[i][0] === linkId) {
+      sheet.deleteRow(i + 2);
+    }
+  }
 }
 
 function deleteRowsOfTrip(tableName, tripId) {
