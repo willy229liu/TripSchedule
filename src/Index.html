@@ -348,6 +348,7 @@
     <select id="trip-select"></select>
     <span id="trip-dates"></span>
     <button class="icon-btn" id="btn-edit-trip" title="編輯旅行">編輯</button>
+    <button class="icon-btn" id="btn-calendar" title="同步到 Google 日曆">📅 日曆</button>
     <button class="icon-btn" id="btn-new-trip" title="新增旅行">＋ 旅行</button>
     <span id="busy">儲存中…</span>
   </header>
@@ -642,6 +643,7 @@ function renderHeader() {
   }
   document.getElementById('trip-dates').textContent = datesText;
   document.getElementById('btn-edit-trip').style.display = trip ? '' : 'none';
+  document.getElementById('btn-calendar').style.display = trip ? '' : 'none';
 }
 
 // ================== 行程分頁 ==================
@@ -1505,6 +1507,7 @@ function openForm(options) {
   formState.searchResults = {}; // 表單裡每個搜尋框的搜尋結果
   var values = options.values || {};
   var html = '<h2>' + esc(options.title) + '</h2>';
+  if (options.intro) html += '<div class="field">' + options.intro + '</div>';
   for (var i = 0; i < options.fields.length; i++) {
     var field = options.fields[i];
     var value = values[field.key];
@@ -1546,8 +1549,12 @@ function openForm(options) {
   html += '<div class="modal-buttons">';
   if (options.onDelete) html += '<button class="btn danger" onclick="formDelete()">刪除</button>';
   html += '<span class="grow"></span>';
-  html += '<button class="btn" onclick="closeForm()">取消</button>';
-  html += '<button class="btn primary" onclick="formSave()">儲存</button>';
+  if (options.hideSave) {
+    html += '<button class="btn primary" onclick="closeForm()">好</button>';
+  } else {
+    html += '<button class="btn" onclick="closeForm()">取消</button>';
+    html += '<button class="btn primary" onclick="formSave()">儲存</button>';
+  }
   html += '</div>';
 
   document.getElementById('modal-sheet').innerHTML = html;
@@ -1623,14 +1630,56 @@ var CURRENCIES = [
   { value: 'SGD', label: 'SGD 新加坡幣' }
 ];
 
+// 可以選的時區（同步到 Google 日曆時，行程的時間會用這個時區）
+var TIME_ZONES = [
+  { value: 'America/Los_Angeles', label: '美國西岸（洛杉磯、舊金山、西雅圖）' },
+  { value: 'America/Denver', label: '美國山區（丹佛、鳳凰城以外）' },
+  { value: 'America/Phoenix', label: '美國亞利桑那（鳳凰城）' },
+  { value: 'America/Chicago', label: '美國中部（芝加哥、德州）' },
+  { value: 'America/New_York', label: '美國東岸（紐約、波士頓、邁阿密）' },
+  { value: 'Pacific/Honolulu', label: '夏威夷' },
+  { value: 'America/Anchorage', label: '阿拉斯加' },
+  { value: 'America/Mexico_City', label: '墨西哥中部（墨西哥城、巴亞爾塔港）' },
+  { value: 'America/Cancun', label: '墨西哥坎昆' },
+  { value: 'America/Toronto', label: '加拿大東部（多倫多）' },
+  { value: 'America/Vancouver', label: '加拿大西部（溫哥華）' },
+  { value: 'Asia/Taipei', label: '台灣' },
+  { value: 'Asia/Tokyo', label: '日本' },
+  { value: 'Asia/Seoul', label: '韓國' },
+  { value: 'Asia/Shanghai', label: '中國' },
+  { value: 'Asia/Hong_Kong', label: '香港、澳門' },
+  { value: 'Asia/Bangkok', label: '泰國、越南' },
+  { value: 'Asia/Singapore', label: '新加坡、馬來西亞' },
+  { value: 'Europe/London', label: '英國' },
+  { value: 'Europe/Paris', label: '歐洲中部（巴黎、柏林、羅馬）' },
+  { value: 'Australia/Sydney', label: '澳洲東部（雪梨）' }
+];
+
+// 用這台電腦的時區當預設值
+function browserTimeZone() {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+  } catch (e) {
+    return '';
+  }
+}
+
 function openTripForm(trip) {
   var values;
   if (trip) {
     values = Object.assign({}, trip);
     if (!values.currency) values.currency = 'USD';
+    if (!values.timeZone) values.timeZone = browserTimeZone();
   } else {
-    values = { currency: 'USD', members: '我', start: todayString(), end: todayString() };
+    values = { currency: 'USD', timeZone: browserTimeZone(), members: '我', start: todayString(), end: todayString() };
   }
+
+  var timeZoneOptions = TIME_ZONES.slice();
+  var hasZone = false;
+  for (var z = 0; z < timeZoneOptions.length; z++) {
+    if (timeZoneOptions[z].value === values.timeZone) hasZone = true;
+  }
+  if (values.timeZone && !hasZone) timeZoneOptions.push({ value: values.timeZone, label: values.timeZone });
 
   // 如果旅行原本的貨幣不在清單裡，也把它加進選項，才不會被改掉
   var currencyOptions = CURRENCIES.slice();
@@ -1648,7 +1697,8 @@ function openTripForm(trip) {
       { key: 'start', label: '開始日期', type: 'date', required: true },
       { key: 'end', label: '結束日期', type: 'date', required: true },
       { key: 'members', label: '成員', type: 'text', help: '用逗號分開，例如：小明, 小華, 阿美' },
-      { key: 'currency', label: '貨幣', type: 'select', options: currencyOptions }
+      { key: 'currency', label: '貨幣', type: 'select', options: currencyOptions },
+      { key: 'timeZone', label: '時區', type: 'select', options: timeZoneOptions, help: '旅行目的地的時區。同步到 Google 日曆時，行程的時間會用這個時區。' }
     ],
     onSave: function (v) {
       if (v.end < v.start) return '結束日期不能早於開始日期';
@@ -1658,7 +1708,8 @@ function openTripForm(trip) {
         start: v.start,
         end: v.end,
         members: splitNames(v.members).join(', '),
-        currency: v.currency
+        currency: v.currency,
+        timeZone: v.timeZone
       };
       call('saveItem', ['trips', item], setData);
     },
@@ -1756,6 +1807,28 @@ function formPickPlace(key, index) {
   document.querySelector('#modal-sheet [name="' + key + '"]').value = r.name;
   document.getElementById('pick-' + key).innerHTML = '✓ 已選：' + esc(r.name) + ' · ' + esc(r.address);
   document.getElementById('results-' + key).innerHTML = '';
+}
+
+// ---------- 同步到 Google 日曆 ----------
+function syncToCalendar() {
+  var trip = currentTrip();
+  if (!trip) return;
+  if (!trip.timeZone) {
+    toast('請先選這個旅行的時區，再同步日曆');
+    openTripForm(trip);
+    return;
+  }
+  if (!confirm('要把「' + trip.name + '」的行程同步到 Google 日曆嗎？\n\n會建立（或更新）一個叫「旅行：' + trip.name + '」的日曆。之前同步的活動會先刪掉再重建。')) return;
+  call('syncCalendar', [trip.id], function (result) {
+    openForm({
+      title: '已同步到 Google 日曆',
+      fields: [],
+      intro: '已把 ' + result.count + ' 個行程放進「' + result.calendarName + '」日曆。<br><br>' +
+        '想讓旅伴也看到：打開<a target="_blank" href="' + esc(result.settingsUrl) + '">日曆設定</a>，' +
+        '在「與特定使用者共用」加入他們的 Gmail。之後行程有改，再按一次「📅 日曆」就會更新。',
+      hideSave: true
+    });
+  });
 }
 
 // 某一天第一站的順序數字；那天沒有地點的話回傳 1
@@ -1986,6 +2059,9 @@ function start() {
   });
   document.getElementById('btn-add-transport').addEventListener('click', function () {
     openTransportForm();
+  });
+  document.getElementById('btn-calendar').addEventListener('click', function () {
+    syncToCalendar();
   });
   document.getElementById('modal').addEventListener('click', function (event) {
     if (event.target.id === 'modal') closeForm();

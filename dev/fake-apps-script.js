@@ -6,7 +6,7 @@
 
   // 每個分頁每一欄的顯示格式，跟真正的 Google Sheets 設定一樣
   var FORMATS = {
-    '旅行': ['text', 'text', 'date', 'date', 'text', 'text'],
+    '旅行': ['text', 'text', 'date', 'date', 'text', 'text', 'text'],
     '地點': ['text', 'text', 'text', 'text', 'coord', 'coord', 'text', 'date', 'int', 'time', 'text', 'text'],
     '費用': ['text', 'text', 'date', 'text', 'text', 'money', 'text', 'text', 'money'],
     '行李': ['text', 'text', 'text', 'text', 'text', 'check']
@@ -24,7 +24,7 @@
       return d.getFullYear() + '-' + m + '-' + dd;
     }
     return {
-      '旅行': [[tripId, '東京五天', day(3), day(7), '小明, 小華, 阿美', 'JPY']],
+      '旅行': [[tripId, '東京五天', day(3), day(7), '小明, 小華, 阿美', 'JPY', 'Asia/Tokyo']],
       '地點': [
         ['p1', tripId, '淺草寺', '東京都台東區淺草2-3-1', 35.714765, 139.796655, '景點', day(3), 1, '09:00', ''],
         ['p2', tripId, '東京晴空塔', '東京都墨田區押上1-1-2', 35.710063, 139.8107, '景點', day(3), 2, '13:00', '先在網上買票'],
@@ -139,7 +139,76 @@
   window.Utilities = {
     getUuid: function () {
       return 'id-' + Math.random().toString(16).slice(2) + Date.now().toString(16);
+    },
+    // 只做本地預覽需要的部分：把「yyyy-MM-dd HH:mm」變成時間，並記下原本的文字和時區
+    parseDate: function (text, timeZone) {
+      var parts = text.split(/[- :]/);
+      var d = new Date(Date.UTC(+parts[0], +parts[1] - 1, +parts[2], +(parts[3] || 0), +(parts[4] || 0)));
+      d.label = text + ' (' + timeZone + ')';
+      return d;
+    },
+    base64EncodeWebSafe: function (text) {
+      return btoa(text).replace(/\+/g, '-').replace(/\//g, '_');
     }
+  };
+
+  window.Session = { getScriptTimeZone: function () { return 'Asia/Taipei'; } };
+
+  // 假的 Google 日曆：活動存在記憶體裡，用 window.fakeCalendars 可以查看
+  var properties = {};
+  window.PropertiesService = {
+    getScriptProperties: function () {
+      return {
+        getProperty: function (key) { return properties[key] || null; },
+        setProperty: function (key, value) { properties[key] = value; }
+      };
+    }
+  };
+  window.fakeCalendars = {};
+  function FakeEvent(calendar, title, start, end, options, allDay) {
+    this.calendar = calendar;
+    this.title = title;
+    this.start = start && start.label ? start.label : String(start);
+    this.end = end && end.label ? end.label : (end ? String(end) : '');
+    this.location = options ? options.location : '';
+    this.description = options ? options.description : '';
+    this.allDay = allDay;
+    this.tags = {};
+  }
+  FakeEvent.prototype.setTag = function (k, v) { this.tags[k] = v; };
+  FakeEvent.prototype.getTag = function (k) { return this.tags[k] || null; };
+  FakeEvent.prototype.deleteEvent = function () {
+    var list = this.calendar.events;
+    list.splice(list.indexOf(this), 1);
+  };
+  function FakeCalendar(id, name, options) {
+    this.id = id;
+    this.name = name;
+    this.timeZone = options ? options.timeZone : '';
+    this.events = [];
+  }
+  FakeCalendar.prototype.getId = function () { return this.id; };
+  FakeCalendar.prototype.setName = function (n) { this.name = n; };
+  FakeCalendar.prototype.setTimeZone = function (t) { this.timeZone = t; };
+  FakeCalendar.prototype.getEvents = function () { return this.events.slice(); };
+  FakeCalendar.prototype.createEvent = function (title, start, end, options) {
+    var e = new FakeEvent(this, title, start, end, options, false);
+    this.events.push(e);
+    return e;
+  };
+  FakeCalendar.prototype.createAllDayEvent = function (title, start, endOrOptions, options) {
+    var end = endOrOptions instanceof Date ? endOrOptions : null;
+    var e = new FakeEvent(this, title, start, end, end ? options : endOrOptions, true);
+    this.events.push(e);
+    return e;
+  };
+  window.CalendarApp = {
+    createCalendar: function (name, options) {
+      var id = 'cal-' + Object.keys(window.fakeCalendars).length + '@group.calendar.google.com';
+      window.fakeCalendars[id] = new FakeCalendar(id, name, options);
+      return window.fakeCalendars[id];
+    },
+    getCalendarById: function (id) { return window.fakeCalendars[id] || null; }
   };
 
   window.LockService = {
@@ -183,7 +252,7 @@
       withSuccessHandler: function (f) { return makeRunner(f, onFailure); },
       withFailureHandler: function (f) { return makeRunner(onSuccess, f); }
     };
-    var names = ['getData', 'saveItem', 'saveItems', 'deleteItem', 'savePlaceOrder', 'addPackingTemplate', 'searchPlaces'];
+    var names = ['getData', 'saveItem', 'saveItems', 'syncCalendar', 'deleteItem', 'savePlaceOrder', 'addPackingTemplate', 'searchPlaces'];
     names.forEach(function (name) {
       runner[name] = function () {
         var args = JSON.parse(JSON.stringify(Array.prototype.slice.call(arguments)));

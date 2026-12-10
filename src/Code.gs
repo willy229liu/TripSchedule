@@ -8,7 +8,7 @@
 var TABLES = {
   trips: {
     sheet: '旅行',
-    fields: ['id', 'name', 'start', 'end', 'members', 'currency']
+    fields: ['id', 'name', 'start', 'end', 'members', 'currency', 'timeZone']
   },
   places: {
     sheet: '地點',
@@ -362,4 +362,145 @@ function findPlaceName(result, query) {
     }
   }
   return query;
+}
+
+// ---------- 同步到 Google 日曆 ----------
+// 第一次用日曆功能前，在 Apps Script 編輯器選這個函式按「執行」，就會跳出授權畫面
+function authorizeApp() {
+  CalendarApp.getDefaultCalendar();
+  PropertiesService.getScriptProperties().getKeys();
+  SpreadsheetApp.getActiveSpreadsheet().getName();
+}
+
+// 每個旅行有一個自己的日曆（例如「旅行：加州公路旅行」），日曆 ID 存在指令碼屬性裡。
+// 每次同步：先刪掉這個 app 之前建立的活動，再依照目前的行程重新建立。
+// 你自己在這個日曆裡加的活動不會被刪掉。
+function syncCalendar(tripId) {
+  return withLock(function () {
+    var trips = readTable('trips');
+    var trip = null;
+    for (var i = 0; i < trips.length; i++) {
+      if (trips[i].id === tripId) trip = trips[i];
+    }
+    if (!trip) throw new Error('找不到這個旅行');
+    if (!trip.timeZone) throw new Error('請先在「編輯旅行」設定時區');
+
+    var calendarName = '旅行：' + trip.name;
+    var props = PropertiesService.getScriptProperties();
+    var key = 'calendar_' + tripId;
+    var calendar = null;
+    var savedId = props.getProperty(key);
+    if (savedId) {
+      calendar = CalendarApp.getCalendarById(savedId);
+    }
+    if (!calendar) {
+      calendar = CalendarApp.createCalendar(calendarName, { timeZone: trip.timeZone });
+      props.setProperty(key, calendar.getId());
+    }
+    calendar.setName(calendarName);
+    calendar.setTimeZone(trip.timeZone);
+
+    // 刪掉之前同步的活動（有 tripPlanner 標記的）
+    var oldEvents = calendar.getEvents(new Date(2000, 0, 1), new Date(2100, 0, 1));
+    for (var j = 0; j < oldEvents.length; j++) {
+      if (oldEvents[j].getTag('tripPlanner') === 'yes') {
+        oldEvents[j].deleteEvent();
+      }
+    }
+
+    // 只同步在旅行日期裡面的地點
+    var places = filterByTrip(readTable('places'), tripId);
+    var dated = [];
+    for (var k = 0; k < places.length; k++) {
+      var date = places[k].date;
+      if (date && date >= trip.start && date <= trip.end) dated.push(places[k]);
+    }
+    dated.sort(function (a, b) {
+      if (a.date !== b.date) return a.date < b.date ? -1 : 1;
+      return Number(a.order || 0) - Number(b.order || 0);
+    });
+
+    var count = 0;
+    var done = {};
+    for (var m = 0; m < dated.length; m++) {
+      var place = dated[m];
+      if (done[place.id]) continue;
+      done[place.id] = true;
+
+      // 交通：找同一個 linkId 的另一站，合成一個活動
+      var other = null;
+      if (place.linkId) {
+        for (var n = m + 1; n < dated.length; n++) {
+          if (dated[n].linkId === place.linkId) other = dated[n];
+        }
+      }
+      if (other) {
+        done[other.id] = true;
+        createTransportEvent(calendar, trip.timeZone, place, other);
+      } else {
+        createPlaceEvent(calendar, trip.timeZone, place);
+      }
+      count++;
+    }
+
+    return {
+      count: count,
+      calendarName: calendarName,
+      settingsUrl: 'https://calendar.google.com/calendar/r/settings/calendar/' +
+        Utilities.base64EncodeWebSafe(calendar.getId()).replace(/=+$/, '')
+    };
+  });
+}
+
+// 把「2026-12-15」和「15:00」換成那個時區的時間
+function toDateTime(date, time, timeZone) {
+  return Utilities.parseDate(date + ' ' + time, timeZone, 'yyyy-MM-dd HH:mm');
+}
+
+// 全天活動只看日期，用指令碼的時區換算就好
+function toDay(date) {
+  return Utilities.parseDate(date, Session.getScriptTimeZone(), 'yyyy-MM-dd');
+}
+
+function addDays(day, days) {
+  return new Date(day.getTime() + days * 24 * 60 * 60 * 1000);
+}
+
+function placeLocation(place) {
+  if (place.address) return place.address;
+  if (place.lat && place.lng) return place.lat + ',' + place.lng;
+  return '';
+}
+
+function createPlaceEvent(calendar, timeZone, place) {
+  var lines = [];
+  if (place.category) lines.push(place.category);
+  if (place.note) lines.push(place.note);
+  var options = { location: placeLocation(place), description: lines.join('\n') };
+  var event;
+  if (place.time) {
+    // 有時間的行程：預設 1 小時
+    var start = toDateTime(place.date, place.time, timeZone);
+    var end = new Date(start.getTime() + 60 * 60 * 1000);
+    event = calendar.createEvent(place.name, start, end, options);
+  } else {
+    event = calendar.createAllDayEvent(place.name, toDay(place.date), options);
+  }
+  event.setTag('tripPlanner', 'yes');
+}
+
+function createTransportEvent(calendar, timeZone, from, to) {
+  var title = '交通：' + from.name + ' → ' + to.name;
+  var options = { location: placeLocation(from), description: from.note || '' };
+  var event;
+  if (from.time && to.time) {
+    var start = toDateTime(from.date, from.time, timeZone);
+    var end = toDateTime(to.date, to.time, timeZone);
+    if (end.getTime() <= start.getTime()) end = new Date(start.getTime() + 60 * 60 * 1000);
+    event = calendar.createEvent(title, start, end, options);
+  } else {
+    // 沒有填時間：變成跨越出發到抵達那幾天的全天活動
+    event = calendar.createAllDayEvent(title, toDay(from.date), addDays(toDay(to.date), 1), options);
+  }
+  event.setTag('tripPlanner', 'yes');
 }
