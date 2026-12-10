@@ -1,0 +1,211 @@
+// 本地預覽用：在瀏覽器裡模擬 Google Apps Script，讓 src/Code.gs 可以直接跑。
+// 資料存在瀏覽器的 localStorage，不會碰到真正的 Google Sheets。
+
+(function () {
+  var STORAGE_KEY = 'fake-sheets-v1';
+
+  // 每個分頁每一欄的顯示格式，跟真正的 Google Sheets 設定一樣
+  var FORMATS = {
+    '旅行': ['text', 'text', 'date', 'date', 'text', 'text'],
+    '地點': ['text', 'text', 'text', 'text', 'coord', 'coord', 'text', 'date', 'int', 'time', 'text'],
+    '費用': ['text', 'text', 'date', 'text', 'text', 'money', 'text', 'text'],
+    '行李': ['text', 'text', 'text', 'text', 'text', 'check']
+  };
+
+  function sampleData() {
+    var tripId = 'trip-demo';
+    var today = new Date();
+    function day(offset) {
+      var d = new Date(today.getFullYear(), today.getMonth(), today.getDate() + offset);
+      var m = String(d.getMonth() + 1);
+      var dd = String(d.getDate());
+      if (m.length < 2) m = '0' + m;
+      if (dd.length < 2) dd = '0' + dd;
+      return d.getFullYear() + '-' + m + '-' + dd;
+    }
+    return {
+      '旅行': [[tripId, '東京五天', day(3), day(7), '小明, 小華, 阿美', 'JPY']],
+      '地點': [
+        ['p1', tripId, '淺草寺', '東京都台東區淺草2-3-1', 35.714765, 139.796655, '景點', day(3), 1, '09:00', ''],
+        ['p2', tripId, '東京晴空塔', '東京都墨田區押上1-1-2', 35.710063, 139.8107, '景點', day(3), 2, '13:00', '先在網上買票'],
+        ['p3', tripId, '明治神宮', '東京都澀谷區代代木神園町1-1', 35.676398, 139.699326, '景點', day(4), 1, '10:00', ''],
+        ['p4', tripId, '澀谷十字路口', '東京都澀谷區道玄坂2', 35.659482, 139.700553, '景點', day(4), 2, '', ''],
+        ['p5', tripId, '築地場外市場', '東京都中央區築地4', 35.665498, 139.770622, '餐廳', '', 0, '', '早餐']
+      ],
+      '費用': [
+        ['e1', tripId, day(3), '晚餐 拉麵', '餐飲', 4500, '小明', '小明, 小華, 阿美'],
+        ['e2', tripId, day(3), '晴空塔門票', '門票', 9000, '小華', '小明, 小華, 阿美'],
+        ['e3', tripId, day(4), '計程車', '交通', 2400, '阿美', '小華, 阿美']
+      ],
+      '行李': [
+        ['k1', tripId, '證件', '護照', '', true],
+        ['k2', tripId, '電子產品', '行動電源', '小明', false]
+      ]
+    };
+  }
+
+  var data;
+  try {
+    data = JSON.parse(localStorage.getItem(STORAGE_KEY));
+  } catch (e) {
+    data = null;
+  }
+  if (!data) {
+    data = sampleData();
+  }
+
+  function persist() {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+  }
+
+  // 模擬 Google Sheets 把輸入的文字轉成數字或日期
+  function displayValue(value, format) {
+    if (value === '' || value === null || value === undefined) {
+      if (format === 'check') return 'FALSE';
+      return '';
+    }
+    if (format === 'check') return value === true ? 'TRUE' : 'FALSE';
+    if (format === 'coord') return Number(value).toFixed(6);
+    if (format === 'money') return Number(value).toFixed(2);
+    if (format === 'int') return String(Math.round(Number(value)));
+    return String(value);
+  }
+
+  function FakeRange(sheet, row, column, numRows, numColumns) {
+    this.sheet = sheet;
+    this.row = row;
+    this.column = column;
+    this.numRows = numRows || 1;
+    this.numColumns = numColumns || 1;
+  }
+  FakeRange.prototype.getDisplayValues = function () {
+    var rows = data[this.sheet.name];
+    var formats = FORMATS[this.sheet.name];
+    var result = [];
+    for (var r = 0; r < this.numRows; r++) {
+      var source = rows[this.row - 2 + r] || [];
+      var line = [];
+      for (var c = 0; c < this.numColumns; c++) {
+        var col = this.column - 1 + c;
+        line.push(displayValue(source[col], formats[col]));
+      }
+      result.push(line);
+    }
+    return result;
+  };
+  FakeRange.prototype.setValues = function (values) {
+    var rows = data[this.sheet.name];
+    for (var r = 0; r < values.length; r++) {
+      var index = this.row - 2 + r;
+      while (rows.length <= index) rows.push([]);
+      for (var c = 0; c < values[r].length; c++) {
+        rows[index][this.column - 1 + c] = values[r][c];
+      }
+    }
+    persist();
+  };
+
+  function FakeSheet(name) {
+    this.name = name;
+  }
+  FakeSheet.prototype.getLastRow = function () {
+    return data[this.name].length + 1;
+  };
+  FakeSheet.prototype.getRange = function (row, column, numRows, numColumns) {
+    return new FakeRange(this, row, column, numRows, numColumns);
+  };
+  FakeSheet.prototype.appendRow = function (values) {
+    data[this.name].push(values.slice());
+    persist();
+  };
+  FakeSheet.prototype.deleteRow = function (row) {
+    data[this.name].splice(row - 2, 1);
+    persist();
+  };
+
+  window.SpreadsheetApp = {
+    getActiveSpreadsheet: function () {
+      return {
+        getSheetByName: function (name) {
+          return data[name] ? new FakeSheet(name) : null;
+        }
+      };
+    }
+  };
+
+  window.Utilities = {
+    getUuid: function () {
+      return 'id-' + Math.random().toString(16).slice(2) + Date.now().toString(16);
+    }
+  };
+
+  window.LockService = {
+    getScriptLock: function () {
+      return { waitLock: function () {}, releaseLock: function () {} };
+    }
+  };
+
+  // 本地預覽沒有 Google 的地理編碼服務，用幾個固定的地點代替
+  var FAKE_PLACES = [
+    { name: '東京鐵塔', address: '日本東京都港區芝公園4-2-8', lat: 35.658581, lng: 139.745433 },
+    { name: '上野公園', address: '日本東京都台東區上野公園', lat: 35.714765, lng: 139.773599 },
+    { name: '新宿御苑', address: '日本東京都新宿區內藤町11', lat: 35.685176, lng: 139.710052 },
+    { name: '台北101', address: '台灣台北市信義區信義路五段7號', lat: 25.033964, lng: 121.564468 }
+  ];
+  window.Maps = {
+    newGeocoder: function () {
+      return {
+        setLanguage: function () { return this; },
+        geocode: function (query) {
+          var results = [];
+          for (var i = 0; i < FAKE_PLACES.length; i++) {
+            var p = FAKE_PLACES[i];
+            if (p.name.indexOf(query) !== -1 || query.indexOf(p.name) !== -1 || query === '*') {
+              results.push({
+                formatted_address: p.address,
+                address_components: [{ long_name: p.name }],
+                geometry: { location: { lat: p.lat, lng: p.lng } }
+              });
+            }
+          }
+          return { status: results.length > 0 ? 'OK' : 'ZERO_RESULTS', results: results };
+        }
+      };
+    }
+  };
+
+  // 模擬 google.script.run：呼叫 Code.gs 裡的函式，稍微延遲一下，像真的網路請求
+  function makeRunner(onSuccess, onFailure) {
+    var runner = {
+      withSuccessHandler: function (f) { return makeRunner(f, onFailure); },
+      withFailureHandler: function (f) { return makeRunner(onSuccess, f); }
+    };
+    var names = ['getData', 'saveItem', 'deleteItem', 'savePlaceOrder', 'addPackingTemplate', 'searchPlaces'];
+    names.forEach(function (name) {
+      runner[name] = function () {
+        var args = JSON.parse(JSON.stringify(Array.prototype.slice.call(arguments)));
+        setTimeout(function () {
+          var result;
+          try {
+            result = window[name].apply(null, args);
+          } catch (error) {
+            if (onFailure) onFailure(error);
+            return;
+          }
+          if (onSuccess) onSuccess(JSON.parse(JSON.stringify(result)));
+        }, 250);
+      };
+    });
+    return runner;
+  }
+
+  window.google = { script: {} };
+  Object.defineProperty(window.google.script, 'run', {
+    get: function () { return makeRunner(null, null); }
+  });
+
+  window.resetFakeData = function () {
+    localStorage.removeItem(STORAGE_KEY);
+    location.reload();
+  };
+})();
