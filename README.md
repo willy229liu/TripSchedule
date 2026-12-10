@@ -62,7 +62,7 @@ dev/build-preview.py     產生本地預覽頁面
 2. 點「選取類型」旁邊的齒輪，選 **網頁應用程式**
 3. 設定：
    - **執行身分**：我
-   - **誰可以存取**：只有我自己（之後想分享給朋友再改，見下面）
+   - **誰可以存取**：所有擁有 Google 帳戶的使用者（只想自己用就選「只有我自己」，並把 `src/appsscript.json` 的 `access` 改成 `MYSELF`）
 4. 按 **部署**
 5. 第一次會要求授權：選你的 Google 帳號。如果看到「Google 尚未驗證這個應用程式」，點 **進階 → 前往「…」（不安全）**。這是你自己寫的程式，所以 Google 沒有審核過，這是正常的
 6. 部署完成後會給你一個網址（`https://script.google.com/macros/s/.../exec`），打開就是 app
@@ -77,7 +77,42 @@ dev/build-preview.py     產生本地預覽頁面
 
 ## 更新程式碼
 
-改了程式碼之後：
+### 方法一：用 clasp（推薦）
+
+[clasp](https://github.com/google/clasp) 是 Google 的指令列工具，可以直接把 `src/` 裡的檔案上傳到 Apps Script，不用複製貼上。
+
+第一次使用要先設定：
+1. 安裝 Node.js，然後安裝 clasp（不需要 `sudo`）：
+   ```bash
+   npm install -g --prefix ~/.local @google/clasp
+   ```
+   （`~/.local/bin` 要在你的 PATH 裡）
+2. 打開 https://script.google.com/home/usersettings ，把 **Google Apps Script API** 打開
+3. 登入，會打開瀏覽器讓你授權：
+   ```bash
+   clasp login
+   ```
+4. 在專案資料夾建立 `.clasp.json`（已經在 `.gitignore` 裡，不會被 commit）。`scriptId` 在 Apps Script 編輯器的「專案設定」裡可以找到：
+   ```json
+   { "scriptId": "你的 scriptId", "rootDir": "src" }
+   ```
+
+之後每次改完程式碼：
+```bash
+clasp push --force
+clasp deployments
+clasp deploy -i <部署作業 ID> -d "這次改了什麼"
+```
+- `clasp push` 會用 `src/` 的內容**取代**整個 Apps Script 專案（`--force` 表示 `appsscript.json` 有改動時不再詢問）
+- `clasp deployments` 會列出部署作業 ID，選後面有版本號（例如 `@2`）的那個，不要選 `@HEAD`
+- `clasp deploy` 一定要加 `-i <部署作業 ID>`，這樣網址不會變。不加的話會產生一個新的網址
+
+要把線上的程式碼抓回來看，可以用 `clasp pull`。它會覆蓋 `src/` 裡的檔案，有沒有 commit 的修改要先 commit。
+
+**注意**：`src/appsscript.json` 裡的 `webapp.access` 決定誰能打開網站。現在設成 `ANYONE`（所有擁有 Google 帳戶的使用者）。如果改成 `MYSELF`，部署後朋友就打不開了。
+
+### 方法二：手動貼上
+
 1. 把新的內容貼到 Apps Script 編輯器，儲存
 2. **部署 → 管理部署作業** → 點鉛筆圖示 → 「版本」選 **新版本** → 部署
 
