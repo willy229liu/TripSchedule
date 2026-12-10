@@ -453,6 +453,14 @@ function syncCalendarNow(tripId) {
     pageToken = page.nextPageToken;
   } while (pageToken);
 
+  // 舊版本建立的活動是用另一種標記，也一起刪掉
+  var oldEvents = calendar.getEvents(new Date(2000, 0, 1), new Date(2100, 0, 1));
+  for (var o = 0; o < oldEvents.length; o++) {
+    if (oldEvents[o].getTag('tripPlanner') === 'yes') {
+      oldEvents[o].deleteEvent();
+    }
+  }
+
   // 只同步在旅行日期裡面的地點
   var places = filterByTrip(readTable('places'), tripId);
   var dated = [];
