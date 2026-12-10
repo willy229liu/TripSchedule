@@ -50,7 +50,17 @@ var PACKING_TEMPLATE = [
 
 // 打開網頁 app 時會執行這個函式
 function doGet() {
-  return HtmlService.createHtmlOutputFromFile('Index')
+  // 打開網頁時就把資料放進網頁裡，不用等網頁打開後再跟伺服器要一次資料（快 1～2 秒）
+  var template = HtmlService.createTemplateFromFile('Index');
+  var json = '';
+  try {
+    json = JSON.stringify(getStartData());
+  } catch (e) {
+    json = ''; // 讀不到的話，網頁會自己再要一次資料
+  }
+  // 把資料裡的小於符號換掉，避免資料裡的 HTML 標籤把網頁弄壞
+  template.startData = json.replace(/</g, '\\u003c');
+  return template.evaluate()
     .setTitle('旅行規劃')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1');
 }
@@ -132,6 +142,28 @@ function getData(tripId) {
     data.hasCalendar = !!PropertiesService.getScriptProperties().getProperty('calendar_' + tripId);
   }
   return data;
+}
+
+// 每個旅行的資料都先準備好（網頁打開時用，網頁再依照上次看的旅行挑一個）
+function getStartData() {
+  var trips = readTable('trips');
+  var places = readTable('places');
+  var expenses = readTable('expenses');
+  var packing = readTable('packing');
+  var props = PropertiesService.getScriptProperties().getProperties();
+  var byTrip = {};
+  for (var i = 0; i < trips.length; i++) {
+    var id = trips[i].id;
+    byTrip[id] = {
+      trips: trips,
+      tripId: id,
+      places: filterByTrip(places, id),
+      expenses: filterByTrip(expenses, id),
+      packing: filterByTrip(packing, id),
+      hasCalendar: !!props['calendar_' + id]
+    };
+  }
+  return { trips: trips, byTrip: byTrip };
 }
 
 // ---------- 寫入資料 ----------
@@ -612,6 +644,8 @@ function createPlaceEvent(calendarId, place, timeZone) {
   if (place.category) lines.push(place.category);
   if (place.note) lines.push(place.note);
   var event = { summary: place.name, location: placeLocation(place), description: lines.join('\n') };
+  // 沒填時間的一般地點是候補行程
+  if (!place.time && !place.linkId && place.category !== '住宿') event.summary = '候補：' + place.name;
   if (place.time) {
     // 有時間的行程：預設 1 小時
     var end = addMinutes(place.date, place.time, 60);

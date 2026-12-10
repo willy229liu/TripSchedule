@@ -155,6 +155,7 @@
     }
     .card.focus { border-color: #2b6cb0; box-shadow: 0 0 0 2px #bfdbfe; }
     .card.dragging { opacity: 0.4; }
+    .candidate-head { font-size: 12px; color: #6b7280; margin: 10px 4px 4px; padding-top: 8px; border-top: 1px dashed #d1d5db; }
     .num {
       width: 26px;
       height: 26px;
@@ -265,6 +266,36 @@
     .checks label { display: flex; align-items: center; gap: 4px; border: 1px solid #d1d5db; border-radius: 16px; padding: 5px 10px; }
     .modal-buttons { display: flex; gap: 8px; margin-top: 14px; }
 
+    /* 同步日曆時的提示 */
+    #sync-status {
+      position: fixed;
+      left: 50%;
+      bottom: 72px;
+      transform: translateX(-50%);
+      background: #1e3a8a;
+      color: #fff;
+      padding: 8px 14px;
+      border-radius: 999px;
+      font-size: 14px;
+      display: none;
+      align-items: center;
+      gap: 8px;
+      z-index: 2999;
+      white-space: nowrap;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+    }
+    #sync-status.show { display: flex; }
+    #sync-status .spinner {
+      width: 14px;
+      height: 14px;
+      border: 2px solid rgba(255, 255, 255, 0.4);
+      border-top-color: #fff;
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+    }
+    #sync-status.waiting .spinner { animation: none; border-color: rgba(255, 255, 255, 0.6); }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
     #toast {
       position: fixed;
       left: 50%;
@@ -339,6 +370,7 @@
       .card .actions button { width: 36px; height: 36px; }
       .card { cursor: default; }
       #toast { bottom: calc(70px + env(safe-area-inset-bottom)); }
+      #sync-status { bottom: calc(120px + env(safe-area-inset-bottom)); }
     }
   </style>
 </head>
@@ -388,6 +420,8 @@
 
   <div id="modal"><div class="sheet" id="modal-sheet"></div></div>
   <div id="toast"></div>
+  <script id="start-data" type="application/json"><?!= startData ?></script>
+  <div id="sync-status"><span class="spinner"></span><span id="sync-status-text"></span></div>
 
 <script>
 // ================== 狀態 ==================
@@ -479,18 +513,57 @@ function changesSchedule(functionName, args) {
   return false;
 }
 
+// 畫面下方的日曆同步提示
+// waiting = true：還在等（幾秒後才同步）；false：正在同步
+var calendarSyncRunning = 0;
+function showSyncStatus(text, waiting) {
+  var el = document.getElementById('sync-status');
+  document.getElementById('sync-status-text').textContent = text;
+  if (waiting) {
+    el.classList.add('waiting');
+  } else {
+    el.classList.remove('waiting');
+  }
+  el.classList.add('show');
+}
+
+function hideSyncStatus() {
+  if (calendarSyncRunning > 0 || calendarTimer) return;
+  document.getElementById('sync-status').classList.remove('show');
+}
+
+// 同步日曆（手動和自動都用這個），同步時畫面下方會顯示提示
+function runSync(functionName, args, onDone, onFail) {
+  calendarSyncRunning = calendarSyncRunning + 1;
+  showSyncStatus('📅 正在同步到 Google 日曆…', false);
+  var runner = google.script.run
+    .withSuccessHandler(function (result) {
+      calendarSyncRunning = calendarSyncRunning - 1;
+      hideSyncStatus();
+      onDone(result);
+    })
+    .withFailureHandler(function (error) {
+      calendarSyncRunning = calendarSyncRunning - 1;
+      hideSyncStatus();
+      onFail(error);
+    });
+  runner[functionName].apply(runner, args);
+}
+
 // 改完行程後等 5 秒（讓你連續改好幾個），再在背景同步到 Google 日曆
 var calendarTimer = null;
 function scheduleCalendarSync() {
   if (!state.hasCalendar || !state.tripId) return;
   if (calendarTimer) clearTimeout(calendarTimer);
   var tripId = state.tripId;
+  showSyncStatus('📅 幾秒後同步到 Google 日曆', true);
   calendarTimer = setTimeout(function () {
     calendarTimer = null;
-    google.script.run
-      .withSuccessHandler(function () { toast('📅 已自動同步到 Google 日曆'); })
-      .withFailureHandler(function (error) { toast('日曆自動同步失敗：' + error.message); })
-      .syncCalendar(tripId);
+    runSync('syncCalendar', [tripId], function () {
+      toast('📅 已自動同步到 Google 日曆');
+    }, function (error) {
+      toast('日曆自動同步失敗：' + error.message);
+    });
   }, 5000);
 }
 
@@ -603,10 +676,54 @@ function placesOfDay(date) {
     }
   }
   list.sort(function (a, b) {
+    var keyA = timeSortKey(a);
+    var keyB = timeSortKey(b);
+    if (keyA !== keyB) return keyA < keyB ? -1 : 1;
     return Number(a.order || 0) - Number(b.order || 0);
   });
   return list;
 }
+
+// 候補行程：沒填時間的一般地點（不是住宿，也不是交通的起點或終點），有空再去
+function isCandidate(place) {
+  return !place.time && !place.linkId && place.category !== '住宿';
+}
+
+// 一天裡的排序方式：
+// 有時間的照時間排；住宿的「入住／續住」是當天最後一站（晚上回飯店）；
+// 「退房」沒填時間的話排最前面；候補行程放在最尾巴
+function timeSortKey(place) {
+  var isHotel = place.category === '住宿';
+  var isCheckout = isHotel && String(place.note || '').indexOf('退房') === 0;
+  if (isCandidate(place)) return '4';
+  if (isHotel && !isCheckout) return '3';
+  if (place.time) return '1 ' + place.time;
+  if (isCheckout) return '0';
+  return '2';
+}
+
+// 某一天要走的行程（不含候補）
+function mainPlacesOfDay(date) {
+  var list = placesOfDay(date);
+  var result = [];
+  for (var i = 0; i < list.length; i++) {
+    if (date === '' || !isCandidate(list[i])) result.push(list[i]);
+  }
+  return result;
+}
+
+// 某一天的候補行程
+function candidatesOfDay(date) {
+  var list = placesOfDay(date);
+  var result = [];
+  if (date === '') return result;
+  for (var i = 0; i < list.length; i++) {
+    if (isCandidate(list[i])) result.push(list[i]);
+  }
+  return result;
+}
+
+var CANDIDATE_COLOR = '#9ca3af';
 
 function dayColor(date) {
   var days = listDays(currentTrip());
@@ -702,7 +819,8 @@ function renderPlan() {
 }
 
 function renderDayBlock(date, title, dateText, color) {
-  var list = placesOfDay(date);
+  var list = mainPlacesOfDay(date);
+  var candidates = candidatesOfDay(date);
   var selected = (state.selectedDay === date && date !== '') ? ' selected' : '';
   var html = '<div class="day">';
   html += '<div class="day-head' + selected + '" data-day="' + date + '" style="border-left-color:' + (color || '#9ca3af') + '">';
@@ -719,11 +837,17 @@ function renderDayBlock(date, title, dateText, color) {
   html += '</div>';
 
   html += '<div class="drop" data-day="' + date + '">';
-  if (list.length === 0) {
+  if (list.length === 0 && candidates.length === 0) {
     html += '<div class="hint">' + (date === '' ? '搜尋到的地點會先放在這裡' : '把地點拖到這裡') + '</div>';
   }
   for (var i = 0; i < list.length; i++) {
     html += renderPlaceCard(list[i], i + 1, color);
+  }
+  if (candidates.length > 0) {
+    html += '<div class="candidate-head">候補行程（沒填時間，有空再去）</div>';
+    for (var c = 0; c < candidates.length; c++) {
+      html += renderPlaceCard(candidates[c], '候', CANDIDATE_COLOR);
+    }
   }
   html += '</div></div>';
   return html;
@@ -743,8 +867,6 @@ function renderPlaceCard(place, number, color) {
   html += '<div class="info"><div class="name">' + linkMark + esc(place.name) + '</div>';
   html += '<div class="meta">' + esc(meta.join(' · ')) + '</div></div>';
   html += '<div class="actions">';
-  html += '<button data-act="up" title="往上">▲</button>';
-  html += '<button data-act="down" title="往下">▼</button>';
   html += '<button data-act="edit" title="編輯">✎</button>';
   html += '</div></div>';
   return html;
@@ -764,71 +886,15 @@ function googleRouteUrl(list) {
   return 'https://www.google.com/maps/dir/' + points.join('/');
 }
 
-// 把地點移到某一天的某個位置，然後存檔
-function movePlace(id, toDate, toIndex) {
+// 把地點移到另一天，然後存檔（同一天裡會自動照時間排）
+function movePlace(id, toDate) {
   var place = findById(state.places, id);
-  if (!place) {
-    return;
-  }
-  var fromDate = dayOf(place);
-
-  var target = placesOfDay(toDate);
-  var newList = [];
-  for (var i = 0; i < target.length; i++) {
-    if (target[i].id !== id) {
-      newList.push(target[i]);
-    }
-  }
-  if (toIndex < 0) toIndex = 0;
-  if (toIndex > newList.length) toIndex = newList.length;
-  newList.splice(toIndex, 0, place);
+  if (!place) return;
+  if (dayOf(place) === toDate) return;
   place.date = toDate;
-
-  var changes = [];
-  for (var j = 0; j < newList.length; j++) {
-    newList[j].order = String(j + 1);
-    changes.push({ id: newList[j].id, date: toDate, order: j + 1 });
-  }
-  if (fromDate !== toDate) {
-    var oldList = placesOfDay(fromDate);
-    for (var k = 0; k < oldList.length; k++) {
-      oldList[k].order = String(k + 1);
-      changes.push({ id: oldList[k].id, date: fromDate, order: k + 1 });
-    }
-  }
-
   renderPlan();
   renderMap();
-  call('savePlaceOrder', [state.tripId, changes], setData);
-}
-
-function movePlaceStep(id, step) {
-  var place = findById(state.places, id);
-  var date = dayOf(place);
-  var list = placesOfDay(date);
-  var index = -1;
-  for (var i = 0; i < list.length; i++) {
-    if (list[i].id === id) index = i;
-  }
-  var days = listDays(currentTrip());
-  var dayIndex = days.indexOf(date);
-
-  // 已經在最上面就移到前一天的最後；在最下面就移到下一天的最前面
-  if (step < 0 && index === 0) {
-    if (dayIndex > 0) {
-      movePlace(id, days[dayIndex - 1], 999);
-    } else if (dayIndex === 0) {
-      movePlace(id, '', 999);
-    }
-    return;
-  }
-  if (step > 0 && index === list.length - 1) {
-    if (dayIndex < days.length - 1) {
-      movePlace(id, days[dayIndex + 1], 0);
-    }
-    return;
-  }
-  movePlace(id, date, index + step);
+  call('savePlaceOrder', [state.tripId, [{ id: id, date: toDate, order: place.order }]], setData);
 }
 
 function setupPlanEvents() {
@@ -842,8 +908,6 @@ function setupPlanEvents() {
     if (actionButton && card) {
       var id = card.getAttribute('data-id');
       var act = actionButton.getAttribute('data-act');
-      if (act === 'up') movePlaceStep(id, -1);
-      if (act === 'down') movePlaceStep(id, 1);
       if (act === 'edit') openPlaceForm(findById(state.places, id));
       return;
     }
@@ -864,7 +928,7 @@ function setupPlanEvents() {
     }
   });
 
-  // 電腦版拖放
+  // 電腦版拖放：把地點拖到另一天
   container.addEventListener('dragstart', function (event) {
     var card = event.target.closest('.card');
     if (!card) return;
@@ -891,20 +955,10 @@ function setupPlanEvents() {
     if (!drop || !dragId) return;
     event.preventDefault();
     var date = drop.getAttribute('data-day');
-    // 看滑鼠放在第幾張卡片的上面，決定插入的位置
-    var cards = drop.querySelectorAll('.card');
-    var index = 0;
-    for (var i = 0; i < cards.length; i++) {
-      if (cards[i].getAttribute('data-id') === dragId) continue;
-      var box = cards[i].getBoundingClientRect();
-      if (event.clientY > box.top + box.height / 2) {
-        index = index + 1;
-      }
-    }
     var id = dragId;
     dragId = '';
     clearDropHighlight();
-    movePlace(id, date, index);
+    movePlace(id, date);
   });
 }
 
@@ -1006,20 +1060,32 @@ function renderMap() {
     var list = placesOfDay(date);
     var color = date === '' ? '#9ca3af' : dayColor(date);
     var line = [];
+    var stopNumber = 0;
     for (var j = 0; j < list.length; j++) {
       var place = list[j];
+      var candidate = date !== '' && isCandidate(place);
+      if (!candidate) stopNumber = stopNumber + 1;
       if (!hasCoords(place)) continue;
       var latlng = [parseFloat(place.lat), parseFloat(place.lng)];
-      var label = date === '' ? '•' : String(j + 1);
-      var marker = L.marker(latlng, { icon: makeIcon(color, label) }).addTo(mapLayer);
+      var label = date === '' ? '•' : String(stopNumber);
+      var markerColor = color;
+      if (candidate) {
+        label = '候';
+        markerColor = CANDIDATE_COLOR;
+      }
+      var marker = L.marker(latlng, { icon: makeIcon(markerColor, label) }).addTo(mapLayer);
       var popup = '<b>' + esc(place.name) + '</b>';
-      if (date !== '') popup += '<br>第 ' + (days.indexOf(date) + 1) + ' 天 · 第 ' + (j + 1) + ' 站';
+      if (candidate) {
+        popup += '<br>第 ' + (days.indexOf(date) + 1) + ' 天 · 候補行程';
+      } else if (date !== '') {
+        popup += '<br>第 ' + (days.indexOf(date) + 1) + ' 天 · 第 ' + stopNumber + ' 站';
+      }
       if (place.time) popup += '<br>' + esc(place.time);
       if (place.address) popup += '<br><span style="color:#6b7280">' + esc(place.address) + '</span>';
       popup += '<br><a target="_blank" href="https://www.google.com/maps/search/?api=1&query=' + latlng[0] + ',' + latlng[1] + '">在 Google Maps 開啟</a>';
       marker.bindPopup(popup);
       markers[place.id] = marker;
-      if (date !== '') line.push(latlng);
+      if (date !== '' && !candidate) line.push(latlng);
     }
     if (line.length === 0) continue;
 
@@ -1786,7 +1852,7 @@ function openPlaceForm(place) {
     fields: [
       { key: 'name', label: '名稱', type: 'text', required: true },
       { key: 'date', label: '哪一天', type: 'select', options: dayOptions },
-      { key: 'time', label: '時間', type: 'time' },
+      { key: 'time', label: '時間', type: 'time', help: '不填時間的話，會放在當天最後面的「候補行程」' },
       { key: 'category', label: '分類', type: 'select', options: categoryOptions },
       { key: 'address', label: '地址', type: 'text' },
       { key: 'note', label: '備註', type: 'textarea' }
@@ -1878,7 +1944,7 @@ function openCalendarPanel() {
       try {
         localStorage.setItem('calendarEmail', v.email);
       } catch (e) {}
-      call('joinCalendar', [trip.id, v.email], function (result) {
+      runSync('joinCalendar', [trip.id, v.email], function (result) {
         state.hasCalendar = true;
         openForm({
           title: '已加入日曆',
@@ -1888,6 +1954,8 @@ function openCalendarPanel() {
             '如果你的 Google 日曆還沒出現它，請<a target="_blank" href="' + esc(result.addUrl) + '">點這裡加到我的日曆</a>' +
             '（要用 ' + esc(result.email) + ' 登入 Google）。'
         });
+      }, function (error) {
+        toast('出錯了：' + error.message);
       });
     }
   });
@@ -1896,9 +1964,11 @@ function openCalendarPanel() {
 function runCalendarSync() {
   var trip = currentTrip();
   closeForm();
-  call('syncCalendar', [trip.id], function (result) {
+  runSync('syncCalendar', [trip.id], function (result) {
     state.hasCalendar = true;
     toast('📅 已把 ' + result.count + ' 個行程同步到「' + result.calendarName + '」');
+  }, function (error) {
+    toast('日曆同步失敗：' + error.message);
   });
 }
 
@@ -2261,6 +2331,19 @@ window.addEventListener('resize', function () {
 });
 
 // ================== 開始 ==================
+// 讀出伺服器放在網頁裡的資料；沒有的話回傳 null（會改成跟伺服器要）
+function readStartData(savedTripId) {
+  var all = null;
+  try {
+    all = JSON.parse(document.getElementById('start-data').textContent);
+  } catch (e) {
+    return null;
+  }
+  if (!all || !all.trips || all.trips.length === 0) return null;
+  if (all.byTrip[savedTripId]) return all.byTrip[savedTripId];
+  return all.byTrip[all.trips[0].id];
+}
+
 function start() {
   initMap();
   setupPlanEvents();
@@ -2306,7 +2389,12 @@ function start() {
   } catch (e) {}
   // 第一次載入時 state.tripId 是空的，所以 setData 會當作「換了旅行」，自動調整地圖
   state.tripId = null;
-  call('getData', [savedTripId], setData);
+  var startData = readStartData(savedTripId);
+  if (startData) {
+    setData(startData);
+  } else {
+    call('getData', [savedTripId], setData);
+  }
 
   // 每 60 秒自動更新一次，看到同行朋友的修改
   setInterval(function () {
