@@ -552,11 +552,12 @@ function syncCalendarNow(tripId) {
     }
   }
 
-  // 只同步在旅行日期裡面的地點
+  // 只同步在旅行日期裡面的地點，備用方案不放進日曆
   var places = filterByTrip(readTable('places'), tripId);
   var dated = [];
   for (var k = 0; k < places.length; k++) {
     var date = places[k].date;
+    if (places[k].category === '備用') continue;
     if (date && date >= trip.start && date <= trip.end) dated.push(places[k]);
   }
   dated.sort(function (a, b) {
