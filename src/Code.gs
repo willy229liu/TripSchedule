@@ -12,7 +12,7 @@ var TABLES = {
   },
   places: {
     sheet: '地點',
-    fields: ['id', 'tripId', 'name', 'address', 'lat', 'lng', 'category', 'date', 'order', 'time', 'note', 'linkId']
+    fields: ['id', 'tripId', 'name', 'address', 'lat', 'lng', 'category', 'date', 'order', 'time', 'note', 'linkId', 'endTime']
   },
   expenses: {
     sheet: '費用',
@@ -652,8 +652,9 @@ function createPlaceEvent(calendarId, place, timeZone) {
   // 沒填時間的一般地點是候補行程
   if (!place.time && !place.linkId && place.category !== '住宿') event.summary = '候補：' + place.name;
   if (place.time) {
-    // 有時間的行程：預設 1 小時
+    // 有結束時間就用它；沒有的話預設 1 小時
     var end = addMinutes(place.date, place.time, 60);
+    if (place.endTime && place.endTime > place.time) end = { date: place.date, time: place.endTime };
     event.start = localTime(place.date, place.time, timeZone);
     event.end = localTime(end.date, end.time, timeZone);
   } else {

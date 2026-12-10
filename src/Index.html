@@ -188,7 +188,7 @@
     }
     .card.focus { border-color: #2b6cb0; box-shadow: 0 0 0 2px #bfdbfe; }
     .card.dragging { opacity: 0.4; }
-    .candidate-head { font-size: 12px; color: #6b7280; margin: 10px 4px 4px; padding-top: 8px; border-top: 1px dashed #d1d5db; }
+    .section-head { font-size: 12px; color: #6b7280; margin: 10px 4px 4px; padding-top: 8px; border-top: 1px dashed #d1d5db; }
     .num {
       width: 26px;
       height: 26px;
@@ -741,13 +741,23 @@ function isCandidate(place) {
 // 有時間的照時間排；住宿的「入住／續住」是當天最後一站（晚上回飯店）；
 // 「退房」沒填時間的話排最前面；候補行程放在最尾巴
 function timeSortKey(place) {
-  var isHotel = place.category === '住宿';
-  var isCheckout = isHotel && String(place.note || '').indexOf('退房') === 0;
   if (isCandidate(place)) return '4';
-  if (isHotel && !isCheckout) return '3';
+  if (isHotelNight(place)) return '3';
   if (place.time) return '1 ' + place.time;
-  if (isCheckout) return '0';
+  if (place.category === '住宿') return '0'; // 沒填時間的退房
   return '2';
+}
+
+// 住宿的「入住／續住」永遠排在當天最後，它的時間是飯店最早可以入住的時間，不是這站的行程時間
+function isHotelNight(place) {
+  return place.category === '住宿' && String(place.note || '').indexOf('退房') !== 0;
+}
+
+// 卡片和地圖上顯示的時間
+function timeLabel(place) {
+  if (isHotelNight(place)) return '最早入住 ' + place.time;
+  if (place.endTime) return place.time + '–' + place.endTime;
+  return place.time;
 }
 
 // 某一天要走的行程（不含候補）
@@ -889,11 +899,17 @@ function renderDayBlock(date, title, dateText, color) {
   if (list.length === 0 && candidates.length === 0) {
     html += '<div class="hint">' + (date === '' ? '搜尋到的地點會先放在這裡' : '把地點拖到這裡') + '</div>';
   }
+  var stayShown = false;
   for (var i = 0; i < list.length; i++) {
+    // 當晚的住宿跟前面的行程隔開（前面有行程時才需要）
+    if (date !== '' && i > 0 && !stayShown && isHotelNight(list[i])) {
+      html += '<div class="section-head">🛏 今晚住宿</div>';
+      stayShown = true;
+    }
     html += renderPlaceCard(list[i], i + 1, color);
   }
   if (candidates.length > 0) {
-    html += '<div class="candidate-head">候補行程（沒填時間，有空再去）</div>';
+    html += '<div class="section-head">候補行程（沒填時間，有空再去）</div>';
     for (var c = 0; c < candidates.length; c++) {
       html += renderPlaceCard(candidates[c], '候', CANDIDATE_COLOR);
     }
@@ -904,7 +920,7 @@ function renderDayBlock(date, title, dateText, color) {
 
 function renderPlaceCard(place, number, color) {
   var meta = [];
-  if (place.time) meta.push(place.time);
+  if (place.time) meta.push(timeLabel(place));
   if (place.category) meta.push(place.category);
   if (place.note) meta.push(place.note);
   if (meta.length === 0 && place.address) meta.push(place.address);
@@ -1129,7 +1145,7 @@ function renderMap() {
       } else if (date !== '') {
         popup += '<br>第 ' + (days.indexOf(date) + 1) + ' 天 · 第 ' + stopNumber + ' 站';
       }
-      if (place.time) popup += '<br>' + esc(place.time);
+      if (place.time) popup += '<br>' + esc(timeLabel(place));
       if (place.address) popup += '<br><span style="color:#6b7280">' + esc(place.address) + '</span>';
       popup += '<br><a target="_blank" href="https://www.google.com/maps/search/?api=1&query=' + latlng[0] + ',' + latlng[1] + '">在 Google Maps 開啟</a>';
       marker.bindPopup(popup);
@@ -1901,12 +1917,15 @@ function openPlaceForm(place) {
     fields: [
       { key: 'name', label: '名稱', type: 'text', required: true },
       { key: 'date', label: '哪一天', type: 'select', options: dayOptions },
-      { key: 'time', label: '時間', type: 'time', help: '不填時間的話，會放在當天最後面的「候補行程」' },
+      { key: 'time', label: '開始時間', type: 'time', help: '不填時間的話，會放在當天最後面的「候補行程」' },
+      { key: 'endTime', label: '結束時間', type: 'time', help: '可以不填。不填的話，同步到 Google 日曆時當作 1 小時' },
       { key: 'category', label: '分類', type: 'select', options: categoryOptions },
       { key: 'address', label: '地址', type: 'text' },
       { key: 'note', label: '備註', type: 'textarea' }
     ],
     onSave: function (v) {
+      if (v.endTime && !v.time) return '要先填開始時間，才能填結束時間';
+      if (v.endTime && v.endTime <= v.time) return '結束時間要比開始時間晚';
       var item = {
         id: place ? place.id : '',
         tripId: state.tripId,
@@ -1918,6 +1937,7 @@ function openPlaceForm(place) {
         date: v.date,
         order: place ? place.order : placesOfDay(v.date).length + 1,
         time: v.time,
+        endTime: v.endTime,
         note: v.note,
         linkId: place ? place.linkId : ''
       };
