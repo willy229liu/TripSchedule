@@ -16,7 +16,7 @@ var TABLES = {
   },
   expenses: {
     sheet: '費用',
-    fields: ['id', 'tripId', 'date', 'title', 'category', 'amount', 'payer', 'sharedBy', 'received']
+    fields: ['id', 'tripId', 'date', 'title', 'category', 'amount', 'payer', 'sharedBy', 'received', 'placeLink']
   },
   packing: {
     sheet: '行李',
@@ -218,7 +218,8 @@ function toRow(tableName, item) {
 }
 
 // 新增或修改一筆資料：有 id 就修改，沒有 id 就新增
-function saveItem(tableName, item) {
+// cost：地點的費用（可以不給），會跟這個地點連在一起
+function saveItem(tableName, item, cost) {
   return withLock(function () {
     var sheet = getSheet(tableName);
     var fields = TABLES[tableName].fields;
@@ -232,6 +233,7 @@ function saveItem(tableName, item) {
       }
       sheet.getRange(row, 1, 1, fields.length).setValues([toRow(tableName, item)]);
     }
+    if (tableName === 'places') saveCost(cost, item.linkId || item.id);
 
     var tripId = item.tripId;
     if (tableName === 'trips') {
@@ -243,7 +245,7 @@ function saveItem(tableName, item) {
 
 // 一次新增好幾筆資料（例如交通的起點和終點），全部寫完才回傳
 // linkTogether 是 true 的話，這幾筆會共用一個 linkId，刪除其中一筆時會一起刪除
-function saveItems(tableName, items, linkTogether) {
+function saveItems(tableName, items, linkTogether, cost) {
   return withLock(function () {
     var sheet = getSheet(tableName);
     var tripId = '';
@@ -254,6 +256,7 @@ function saveItems(tableName, items, linkTogether) {
       sheet.appendRow(toRow(tableName, items[i]));
       tripId = items[i].tripId;
     }
+    if (tableName === 'places' && items.length > 0) saveCost(cost, linkId || items[0].id);
     return getData(tripId);
   });
 }
@@ -264,7 +267,10 @@ function deleteItem(tableName, id, tripId) {
     var row = findRow(tableName, id);
     if (row !== -1) {
       if (tableName === 'places') {
+        var linkColumn = TABLES.places.fields.indexOf('linkId') + 1;
+        var placeLink = getSheet('places').getRange(row, linkColumn).getDisplayValue() || id;
         deleteLinkedPlaces(row);
+        deleteCostsOf(placeLink);
       } else {
         getSheet(tableName).deleteRow(row);
       }
@@ -280,7 +286,7 @@ function deleteItem(tableName, id, tripId) {
 }
 
 // 整組重建（編輯交通或住宿時用）：刪掉同一個 linkId 的所有地點，再用新的資料建立，linkId 不變
-function replaceGroup(tripId, linkId, items) {
+function replaceGroup(tripId, linkId, items, cost) {
   return withLock(function () {
     if (!linkId) throw new Error('缺少 linkId');
     var sheet = getSheet('places');
@@ -297,6 +303,7 @@ function replaceGroup(tripId, linkId, items) {
       items[j].linkId = linkId;
       sheet.appendRow(toRow('places', items[j]));
     }
+    saveCost(cost, linkId);
     return getData(tripId);
   });
 }
@@ -317,6 +324,38 @@ function deleteLinkedPlaces(row) {
     if (links[i][0] === linkId) {
       sheet.deleteRow(i + 2);
     }
+  }
+}
+
+// 行程的費用：有金額就新增或更新，金額清空就刪掉。cost 沒給就不動
+// placeLink 是地點的 ID，或一整組（住宿／交通）的連結 ID
+function saveCost(cost, placeLink) {
+  if (!cost) return;
+  var sheet = getSheet('expenses');
+  var row = -1;
+  if (cost.id) row = findRow('expenses', cost.id);
+  if (cost.amount === '' || cost.amount === null || cost.amount === undefined) {
+    if (row !== -1) sheet.deleteRow(row);
+    return;
+  }
+  cost.placeLink = placeLink;
+  if (row === -1) {
+    cost.id = Utilities.getUuid();
+    sheet.appendRow(toRow('expenses', cost));
+  } else {
+    sheet.getRange(row, 1, 1, TABLES.expenses.fields.length).setValues([toRow('expenses', cost)]);
+  }
+}
+
+// 刪除行程時，連在一起的費用也一起刪
+function deleteCostsOf(placeLink) {
+  var sheet = getSheet('expenses');
+  var lastRow = sheet.getLastRow();
+  if (lastRow < 2) return;
+  var column = TABLES.expenses.fields.indexOf('placeLink') + 1;
+  var links = sheet.getRange(2, column, lastRow - 1, 1).getDisplayValues();
+  for (var i = links.length - 1; i >= 0; i--) {
+    if (links[i][0] === placeLink) sheet.deleteRow(i + 2);
   }
 }
 

@@ -927,6 +927,8 @@ function renderPlaceCard(place, number, color) {
   var meta = [];
   if (place.time) meta.push(timeLabel(place));
   if (place.category) meta.push(place.category);
+  var cost = costOfPlace(place);
+  if (cost) meta.push('💰 ' + (toCents(cost.amount) / 100).toLocaleString('zh-TW') + ' ' + (currentTrip().currency || ''));
   if (place.note) meta.push(place.note);
   if (meta.length === 0 && place.address) meta.push(place.address);
   var focus = place.id === state.focusId ? ' focus' : '';
@@ -1604,6 +1606,8 @@ function renderCosts() {
     html += '<div class="expense" onclick="openExpenseForm(\'' + esc(expense.id) + '\')">';
     html += '<div class="info"><div><b>' + esc(expense.title) + '</b> <span class="tag">' + esc(expense.category) + '</span></div>';
     html += '<div class="muted">' + esc(expense.date) + ' · ' + esc(expense.payer) + ' 付款 · ' + esc(expense.sharedBy || '全部人') + ' 分攤</div>';
+    var costPlace = costPlaceName(expense);
+    if (costPlace) html += '<div class="muted">📍 ' + esc(costPlace) + '</div>';
     var info = splitExpense(expense, memberNames);
     if (info.owed > 0) {
       if (info.received >= info.owed) {
@@ -1960,6 +1964,8 @@ function openPlaceForm(place) {
     categoryOptions.push({ value: PLACE_CATEGORIES[j], label: PLACE_CATEGORIES[j] });
   }
   var values = place ? Object.assign({}, place, { date: dayOf(place) }) : { category: '景點', date: state.selectedDay || '' };
+  var cost = costOfPlace(place);
+  addCostValues(values, cost);
   var group = groupOf(place);
   var intro = '';
   if (group.length > 1) {
@@ -1974,7 +1980,7 @@ function openPlaceForm(place) {
     title: place ? '編輯地點' : '新增地點',
     values: values,
     intro: intro,
-    deleteMessage: group.length > 1 ? '這站屬於一組（共 ' + group.length + ' 站），會整組一起刪除。確定要刪除嗎？' : '',
+    deleteMessage: (group.length > 1 ? '這站屬於一組（共 ' + group.length + ' 站），會整組一起刪除。' : '') + costDeleteNote(cost) + '確定要刪除嗎？',
     fields: [
       { key: 'name', label: '名稱', type: 'text', required: true },
       { key: 'date', label: '哪一天', type: 'select', options: dayOptions },
@@ -1983,9 +1989,10 @@ function openPlaceForm(place) {
       { key: 'category', label: '分類', type: 'select', options: categoryOptions },
       { key: 'address', label: '地址', type: 'text' },
       { key: 'note', label: '備註', type: 'textarea' }
-    ],
+    ].concat(costFields()),
     onSave: function (v) {
       if (v.category === '交通') v.endTime = ''; // 交通不用結束時間
+      if (costError(v)) return costError(v);
       if (v.endTime && !v.time) return '要先填開始時間，才能填結束時間';
       if (v.endTime && v.endTime <= v.time) return '結束時間要比開始時間晚';
       var item = {
@@ -2007,13 +2014,15 @@ function openPlaceForm(place) {
       if (place && v.date !== dayOf(place)) {
         item.order = placesOfDay(v.date).length + 1;
       }
-      call('saveItem', ['places', item], setData);
+      var newCost = costFromForm(v, cost, v.name, v.date, costCategoryOf(v.category));
+      call('saveItem', ['places', item, newCost], setData);
     },
     onDelete: place ? function () {
       call('deleteItem', ['places', place.id, state.tripId], setData);
     } : null
   });
   setupEndTimeField();
+  setupCostFields();
 }
 
 // 分類是「交通」時，隱藏並清空「結束時間」（交通用起點和終點兩站，不需要結束時間）
@@ -2174,16 +2183,16 @@ function pickedFrom(place) {
 }
 
 // 新增或整組重建
-function saveGroup(group, items, message) {
+function saveGroup(group, items, message, cost) {
   var onDone = function (data) {
     setData(data);
     toast(message);
     fitPoints(items);
   };
   if (group) {
-    call('replaceGroup', [state.tripId, group[0].linkId, items], onDone);
+    call('replaceGroup', [state.tripId, group[0].linkId, items, cost], onDone);
   } else {
-    call('saveItems', ['places', items, true], onDone);
+    call('saveItems', ['places', items, true, cost], onDone);
   }
 }
 
@@ -2225,6 +2234,8 @@ function openHotelForm(group) {
     var nextIndex = Math.min(days.indexOf(startDay) + 1, days.length - 1);
     values = { checkIn: startDay, checkInTime: '15:00', checkOut: days[nextIndex], checkOutTime: '11:00' };
   }
+  var hotelCost = group ? costOfPlace(group[0]) : null;
+  addCostValues(values, hotelCost);
 
   openForm({
     title: group ? '編輯住宿（整組）' : '新增住宿',
@@ -2237,8 +2248,9 @@ function openHotelForm(group) {
       { key: 'checkOut', label: '退房日期', type: 'select', options: dayOptions, help: '住幾晚就會在那幾天都顯示，退房那天顯示在第一站' },
       { key: 'checkOutTime', label: '退房時間', type: 'time' },
       { key: 'note', label: '備註', type: 'textarea', help: '例如：訂房代號' }
-    ],
+    ].concat(costFields()),
     onSave: function (v) {
+      if (costError(v)) return costError(v);
       var inIndex = days.indexOf(v.checkIn);
       var outIndex = days.indexOf(v.checkOut);
       if (outIndex < inIndex) return '退房日期不能早於入住日期';
@@ -2267,13 +2279,15 @@ function openHotelForm(group) {
         }
         items.push(hotelItem(v.checkOut, orderBeforeFirst(v.checkOut, linkId), v.checkOutTime, '退房' + extra));
       }
-      saveGroup(group, items, '已' + (group ? '更新' : '加入') + '住宿：' + v.hotel.name + '（' + nights + ' 晚）');
+      var cost = costFromForm(v, hotelCost, '住宿：' + v.hotel.name, v.checkIn, '住宿');
+      saveGroup(group, items, '已' + (group ? '更新' : '加入') + '住宿：' + v.hotel.name + '（' + nights + ' 晚）', cost);
     },
     onDelete: group ? function () {
       call('deleteItem', ['places', group[0].id, state.tripId], setData);
     } : null,
-    deleteMessage: group ? '會刪除這個住宿的全部 ' + group.length + ' 站，確定嗎？' : ''
+    deleteMessage: group ? '會刪除這個住宿的全部 ' + group.length + ' 站。' + costDeleteNote(hotelCost) + '確定嗎？' : ''
   });
+  setupCostFields();
 }
 
 // 備註裡「入住（共 3 晚）。xxx」這種，取出「。」後面使用者自己寫的部分
@@ -2308,12 +2322,14 @@ function openTransportForm(group) {
     picked.from = pickedFrom(start);
     picked.to = pickedFrom(end);
   }
+  var transportCost = group ? costOfPlace(group[0]) : null;
+  addCostValues(values, transportCost);
 
   openForm({
     title: group ? '編輯交通（整組）' : '新增交通',
     values: values,
     picked: picked,
-    deleteMessage: group ? '起點和終點兩站會一起刪除，確定嗎？' : '',
+    deleteMessage: group ? '起點和終點兩站會一起刪除。' + costDeleteNote(transportCost) + '確定嗎？' : '',
     onDelete: group ? function () {
       call('deleteItem', ['places', group[0].id, state.tripId], setData);
     } : null,
@@ -2326,8 +2342,9 @@ function openTransportForm(group) {
       { key: 'toDate', label: '抵達日期', type: 'select', options: dayOptions, help: '紅眼班機或過夜火車，抵達日期選隔天' },
       { key: 'toTime', label: '抵達時間', type: 'time' },
       { key: 'note', label: '備註', type: 'textarea', help: '例如：訂位代號' }
-    ],
+    ].concat(costFields()),
     onSave: function (v) {
+      if (costError(v)) return costError(v);
       var date = v.date;
       var toDate = v.toDate;
       if (date !== '' && toDate !== '' && toDate < date) return '抵達日期不能早於出發日期';
@@ -2365,9 +2382,126 @@ function openTransportForm(group) {
         time: v.toTime,
         note: title + '抵達，從 ' + v.from.name + ' 出發'
       };
-      saveGroup(group, [start, end], '已' + (group ? '更新' : '加入') + '交通：' + v.from.name + ' → ' + v.to.name);
+      var costTitle = '交通：' + (v.title ? v.title : v.from.name + ' → ' + v.to.name);
+      var cost = costFromForm(v, transportCost, costTitle, date, '交通');
+      saveGroup(group, [start, end], '已' + (group ? '更新' : '加入') + '交通：' + v.from.name + ' → ' + v.to.name, cost);
     }
   });
+  setupCostFields();
+}
+
+// ---------- 行程的費用（新增地點／住宿／交通時可以一起填） ----------
+
+// 跟這個地點（或這一整組住宿／交通）連在一起的費用
+function costOfPlace(place) {
+  if (!place) return null;
+  var key = place.linkId || place.id;
+  for (var i = 0; i < state.expenses.length; i++) {
+    if (state.expenses[i].placeLink && state.expenses[i].placeLink === key) return state.expenses[i];
+  }
+  return null;
+}
+
+// 費用連到哪個行程（找不到就回傳 null）
+function placeOfCost(expense) {
+  if (!expense || !expense.placeLink) return null;
+  for (var i = 0; i < state.places.length; i++) {
+    var place = state.places[i];
+    if ((place.linkId || place.id) === expense.placeLink) return place;
+  }
+  return null;
+}
+
+// 費用連到的行程名稱；交通顯示「起點 → 終點」
+function costPlaceName(expense) {
+  var place = placeOfCost(expense);
+  if (!place) return '';
+  var group = groupOf(place);
+  if (group.length > 1 && place.category === '交通') return group[0].name + ' → ' + group[group.length - 1].name;
+  return place.name;
+}
+
+// 地點分類 → 費用分類
+function costCategoryOf(placeCategory) {
+  if (placeCategory === '景點') return '門票';
+  if (placeCategory === '餐廳') return '餐飲';
+  if (placeCategory === '住宿') return '住宿';
+  if (placeCategory === '交通') return '交通';
+  if (placeCategory === '購物') return '購物';
+  return '其他';
+}
+
+// 表單最下面的三個費用欄位
+function costFields() {
+  var trip = currentTrip();
+  var members = splitNames(trip.members);
+  var payerOptions = [];
+  for (var i = 0; i < members.length; i++) {
+    payerOptions.push({ value: members[i], label: members[i] });
+  }
+  return [
+    { key: 'costAmount', label: '💰 費用（' + (trip.currency || '') + '）', type: 'number', help: '可以不填。填了會自動加到「費用」，跟這個行程連在一起' },
+    { key: 'costPayer', label: '誰付款', type: 'select', options: payerOptions },
+    { key: 'costSharedBy', label: '誰分攤', type: 'checks', options: members }
+  ];
+}
+
+// 把費用欄位的預設值放進表單：有費用就帶入，沒有就預設第一個人付、全部人分攤
+function addCostValues(values, cost) {
+  var members = splitNames(currentTrip().members);
+  if (cost) {
+    values.costAmount = toCents(cost.amount) / 100;
+    values.costPayer = cost.payer;
+    values.costSharedBy = splitNames(cost.sharedBy);
+  } else {
+    values.costAmount = '';
+    values.costPayer = members[0] || '';
+    values.costSharedBy = members;
+  }
+}
+
+function costError(v) {
+  if (v.costAmount === '') return '';
+  var amount = parseFloat(v.costAmount);
+  if (isNaN(amount) || amount <= 0) return '費用要大於 0';
+  return '';
+}
+
+// 從表單整理出要存的費用
+// 沒填金額、原本也沒有 → null（不動）；沒填金額、原本有 → 刪掉那筆
+function costFromForm(v, cost, title, date, category) {
+  if (v.costAmount === '' && !cost) return null;
+  if (v.costAmount === '') return { id: cost.id, amount: '' };
+  var item;
+  if (cost) {
+    item = Object.assign({}, cost);
+  } else {
+    item = { id: '', tripId: state.tripId, title: title, date: date || todayString(), category: category, received: '' };
+  }
+  item.amount = parseFloat(v.costAmount);
+  item.payer = v.costPayer;
+  item.sharedBy = v.costSharedBy.join(', ');
+  return item;
+}
+
+function costDeleteNote(cost) {
+  if (!cost) return '';
+  return '連在一起的費用「' + cost.title + '」也會一起刪除。';
+}
+
+// 沒填金額時，先把「誰付款」「誰分攤」收起來，表單比較短
+function setupCostFields() {
+  var amount = document.querySelector('#modal-sheet [name="costAmount"]');
+  if (!amount) return;
+  var payer = document.querySelector('#modal-sheet [name="costPayer"]').closest('.field');
+  var shared = document.querySelector('#modal-sheet [name="costSharedBy"]').closest('.field');
+  function update() {
+    var show = amount.value !== '';
+    payer.style.display = show ? '' : 'none';
+    shared.style.display = show ? '' : 'none';
+  }
+  amount.addEventListener('input', update);
+  update();
 }
 
 // ---------- 費用表單 ----------
@@ -2401,9 +2535,11 @@ function openExpenseForm(id) {
     values = { date: todayString(), category: '餐飲', payer: members[0] || '', sharedBy: members };
   }
 
+  var linkedName = costPlaceName(expense);
   openForm({
     title: expense ? '編輯費用' : '新增費用',
     values: values,
+    intro: linkedName ? '📍 這筆費用跟行程「' + esc(linkedName) + '」連在一起。刪除那個行程時，這筆費用也會一起刪除。' : '',
     fields: [
       { key: 'title', label: '項目', type: 'text', required: true },
       { key: 'amount', label: '金額（' + (trip.currency || '') + '）', type: 'number', required: true },
@@ -2429,7 +2565,8 @@ function openExpenseForm(id) {
         amount: amount,
         payer: v.payer,
         sharedBy: v.sharedBy.join(', '),
-        received: received
+        received: received,
+        placeLink: expense ? expense.placeLink : ''
       };
       call('saveItem', ['expenses', item], setData);
     },
