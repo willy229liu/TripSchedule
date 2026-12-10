@@ -469,7 +469,9 @@ var state = {
   selectedDay: null,   // null = 沒有選；'' = 未安排；'2027-01-05' = 某一天
   focusId: '',
   searchResults: [],
-  weather: {},
+  weather: {},      // 每天的天氣文字
+  weatherWhere: {}, // 每天的天氣是哪個地點的
+  weatherCache: {}, // 查過的天氣，key 是「地點座標 + 日期範圍」
   busyCount: 0,
   byTrip: {},       // 每個旅行的資料（切換旅行時馬上顯示用）
   pendingFit: null
@@ -809,6 +811,7 @@ function setData(data) {
   if (tripChanged) {
     state.selectedDay = null;
     state.weather = {};
+    state.weatherWhere = {};
     try {
       localStorage.setItem('tripId', state.tripId);
     } catch (e) {}
@@ -816,8 +819,9 @@ function setData(data) {
   renderAll();
   if (tripChanged) {
     fitMap();
-    loadWeather();
   }
+  // 行程改了（例如換了住宿），天氣的地點可能也要換
+  loadWeather();
 }
 
 function renderAll() {
@@ -887,7 +891,8 @@ function renderDayBlock(date, title, dateText, color) {
   html += '<span class="date">' + esc(dateText) + '</span>';
 
   var weather = state.weather[date];
-  html += '<span class="weather">' + (weather ? esc(weather) : '') + '</span>';
+  var where = state.weatherWhere[date] ? ' title="' + esc(state.weatherWhere[date] + ' 的天氣') + '"' : '';
+  html += '<span class="weather"' + where + '>' + (weather ? esc(weather) : '') + '</span>';
 
   var routeUrl = googleRouteUrl(list);
   if (routeUrl) {
@@ -1259,17 +1264,21 @@ function weatherIcon(code) {
   return '⛈️';
 }
 
+// 某一天的天氣用哪個地點：當晚的住宿；沒有住宿就用當天最後一站
+function weatherPlaceOfDay(date) {
+  var list = mainPlacesOfDay(date);
+  var last = null;
+  for (var i = 0; i < list.length; i++) {
+    if (!hasCoords(list[i])) continue;
+    if (isHotelNight(list[i])) return list[i];
+    last = list[i];
+  }
+  return last;
+}
+
 function loadWeather() {
   var trip = currentTrip();
   if (!trip) return;
-  var center = null;
-  for (var i = 0; i < state.places.length; i++) {
-    if (hasCoords(state.places[i])) {
-      center = state.places[i];
-      break;
-    }
-  }
-  if (!center) return;
 
   // 天氣預報只有未來 16 天
   var days = listDays(trip);
@@ -1287,20 +1296,72 @@ function loadWeather() {
   }
   if (start === '') return;
 
+  // 某天沒有地點的話，沿用前一天的地點；一開始用整個旅行第一個有座標的地點
+  var carry = null;
+  for (var i = 0; i < state.places.length; i++) {
+    if (hasCoords(state.places[i]) && dayOf(state.places[i]) !== '') {
+      carry = state.places[i];
+      break;
+    }
+  }
+  for (var d = 0; d < days.length && days[d] < start; d++) {
+    carry = weatherPlaceOfDay(days[d]) || carry;
+  }
+
+  // 把日期依地點分組，同一個地點只查一次
+  var groups = {};
+  var keys = [];
+  for (var k = 0; k < days.length; k++) {
+    var day = days[k];
+    if (day < start || day > end) continue;
+    var place = weatherPlaceOfDay(day) || carry;
+    if (!place) continue;
+    carry = place;
+    var lat = parseFloat(place.lat).toFixed(2);
+    var lng = parseFloat(place.lng).toFixed(2);
+    var key = lat + ',' + lng + ',' + start + ',' + end;
+    if (!groups[key]) {
+      groups[key] = { lat: lat, lng: lng, days: [], names: {} };
+      keys.push(key);
+    }
+    groups[key].days.push(day);
+    groups[key].names[day] = place.name;
+  }
+
   var tripIdAtStart = state.tripId;
-  var url = 'https://api.open-meteo.com/v1/forecast?latitude=' + parseFloat(center.lat) +
-    '&longitude=' + parseFloat(center.lng) +
+  for (var g = 0; g < keys.length; g++) {
+    fetchWeather(keys[g], groups[keys[g]], start, end, tripIdAtStart);
+  }
+}
+
+function fetchWeather(key, group, start, end, tripIdAtStart) {
+  function apply(daily) {
+    if (state.tripId !== tripIdAtStart) return;
+    for (var i = 0; i < group.days.length; i++) {
+      var day = group.days[i];
+      var index = daily.time.indexOf(day);
+      if (index === -1) continue;
+      state.weather[day] = weatherIcon(daily.weather_code[index]) + ' ' +
+        Math.round(daily.temperature_2m_min[index]) + '~' + Math.round(daily.temperature_2m_max[index]) + '°';
+      state.weatherWhere[day] = group.names[day];
+    }
+    renderPlan();
+  }
+
+  if (state.weatherCache[key]) {
+    apply(state.weatherCache[key]);
+    return;
+  }
+  var url = 'https://api.open-meteo.com/v1/forecast?latitude=' + group.lat +
+    '&longitude=' + group.lng +
     '&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=auto' +
     '&start_date=' + start + '&end_date=' + end;
   fetch(url)
     .then(function (response) { return response.json(); })
     .then(function (json) {
-      if (state.tripId !== tripIdAtStart || !json.daily) return;
-      for (var k = 0; k < json.daily.time.length; k++) {
-        state.weather[json.daily.time[k]] = weatherIcon(json.daily.weather_code[k]) + ' ' +
-          Math.round(json.daily.temperature_2m_min[k]) + '~' + Math.round(json.daily.temperature_2m_max[k]) + '°';
-      }
-      renderPlan();
+      if (!json.daily) return;
+      state.weatherCache[key] = json.daily;
+      apply(json.daily);
     })
     .catch(function () {});
 }
