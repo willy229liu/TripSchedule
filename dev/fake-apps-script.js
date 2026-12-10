@@ -143,9 +143,19 @@
     // 只做本地預覽需要的部分：把「yyyy-MM-dd HH:mm」變成時間，並記下原本的文字和時區
     parseDate: function (text, timeZone) {
       var parts = text.split(/[- :]/);
-      var d = new Date(Date.UTC(+parts[0], +parts[1] - 1, +parts[2], +(parts[3] || 0), +(parts[4] || 0)));
+      var guess = Date.UTC(+parts[0], +parts[1] - 1, +parts[2], +(parts[3] || 0), +(parts[4] || 0));
+      // 換算那個時區的時差
+      var wall = new Date(new Date(guess).toLocaleString('en-US', { timeZone: timeZone || 'UTC' }) + ' UTC').getTime();
+      var d = new Date(guess - (wall - guess));
       d.label = text + ' (' + timeZone + ')';
       return d;
+    },
+    // 只支援 UTC 和 yyyy-MM-dd / HH:mm
+    formatDate: function (date, timeZone, pattern) {
+      var iso = date.toISOString();
+      if (pattern === 'yyyy-MM-dd') return iso.slice(0, 10);
+      if (pattern === 'HH:mm') return iso.slice(11, 16);
+      return iso;
     },
     base64EncodeWebSafe: function (text) {
       return btoa(text).replace(/\+/g, '-').replace(/\//g, '_');
@@ -202,17 +212,77 @@
     this.events.push(e);
     return e;
   };
+  // 假的 Calendar 進階服務：記下分享給誰
+  // 假的時區查詢：用經度大概猜（只給本地預覽用）
+  window.UrlFetchApp = {
+    fetch: function (url) {
+      var lng = Number((url.match(/longitude=([-0-9.]+)/) || [])[1]);
+      var zone = 'GMT';
+      if (lng < -114) zone = 'America/Los_Angeles';
+      else if (lng < -101) zone = 'America/Denver';
+      else if (lng < -84) zone = 'America/Chicago';
+      else if (lng < -60) zone = 'America/New_York';
+      else if (lng > 100 && lng < 123) zone = 'Asia/Taipei';
+      else if (lng >= 123 && lng < 150) zone = 'Asia/Tokyo';
+      return { getContentText: function () { return JSON.stringify({ timezone: zone }); } };
+    }
+  };
+
+  window.Calendar = {
+    CalendarList: { list: function () { return { items: [] }; } },
+    Events: {
+      list: function (calendarId, options) {
+        var cal = window.fakeCalendars[calendarId];
+        var items = [];
+        for (var i = 0; i < cal.events.length; i++) {
+          var e = cal.events[i];
+          if (e.extendedProperties && e.extendedProperties.private.tripPlanner === 'yes') items.push(e);
+        }
+        return { items: items };
+      },
+      insert: function (event, calendarId) {
+        var cal = window.fakeCalendars[calendarId];
+        event.id = 'ev-' + Math.random().toString(16).slice(2);
+        cal.events.push(event);
+        return event;
+      },
+      remove: function (calendarId, eventId) {
+        var cal = window.fakeCalendars[calendarId];
+        for (var i = 0; i < cal.events.length; i++) {
+          if (cal.events[i].id === eventId) {
+            cal.events.splice(i, 1);
+            return;
+          }
+        }
+      }
+    },
+    Acl: {
+      insert: function (rule, calendarId) {
+        var cal = window.fakeCalendars[calendarId];
+        if (!cal) throw new Error('Not Found');
+        cal.acl = cal.acl || [];
+        cal.acl.push(rule.scope.value + ':' + rule.role);
+        return rule;
+      }
+    }
+  };
+  FakeCalendar.prototype.getName = function () { return this.name; };
+
   window.CalendarApp = {
     createCalendar: function (name, options) {
       var id = 'cal-' + Object.keys(window.fakeCalendars).length + '@group.calendar.google.com';
       window.fakeCalendars[id] = new FakeCalendar(id, name, options);
       return window.fakeCalendars[id];
     },
-    getCalendarById: function (id) { return window.fakeCalendars[id] || null; }
+    getCalendarById: function (id) { return window.fakeCalendars[id] || null; },
+    getDefaultCalendar: function () { return { getTimeZone: function () { return 'America/Chicago'; } }; }
   };
 
   window.LockService = {
     getScriptLock: function () {
+      return { waitLock: function () {}, releaseLock: function () {} };
+    },
+    getUserLock: function () {
       return { waitLock: function () {}, releaseLock: function () {} };
     }
   };
@@ -252,7 +322,7 @@
       withSuccessHandler: function (f) { return makeRunner(f, onFailure); },
       withFailureHandler: function (f) { return makeRunner(onSuccess, f); }
     };
-    var names = ['getData', 'saveItem', 'saveItems', 'syncCalendar', 'deleteItem', 'savePlaceOrder', 'addPackingTemplate', 'searchPlaces'];
+    var names = ['getData', 'saveItem', 'saveItems', 'syncCalendar', 'joinCalendar', 'replaceGroup', 'deleteItem', 'savePlaceOrder', 'addPackingTemplate', 'searchPlaces'];
     names.forEach(function (name) {
       runner[name] = function () {
         var args = JSON.parse(JSON.stringify(Array.prototype.slice.call(arguments)));

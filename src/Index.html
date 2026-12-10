@@ -370,9 +370,10 @@
           </div>
           <div class="muted add-target" id="add-target"></div>
           <div class="search-results" id="search-results"></div>
-          <div class="row" style="margin-top:6px;gap:6px">
-            <button class="btn small" id="btn-manual-place">手動新增地點</button>
-            <button class="btn small" id="btn-add-transport">＋ 新增交通（起點→終點）</button>
+          <div class="row" style="margin-top:6px;gap:6px;flex-wrap:wrap">
+            <button class="btn small" id="btn-manual-place">＋ 手動新增地點</button>
+            <button class="btn small" id="btn-add-transport">＋ 交通（起點→終點）</button>
+            <button class="btn small" id="btn-add-hotel">＋ 住宿（多晚）</button>
           </div>
         </div>
         <div id="plan-days"></div>
@@ -457,6 +458,9 @@ function call(functionName, args, onDone) {
       if (onDone) {
         onDone(result);
       }
+      if (changesSchedule(functionName, args)) {
+        scheduleCalendarSync();
+      }
     })
     .withFailureHandler(function (error) {
       setBusy(-1);
@@ -464,6 +468,30 @@ function call(functionName, args, onDone) {
       reload();
     });
   runner[functionName].apply(runner, args);
+}
+
+// 這次呼叫有沒有改到行程（地點或旅行）？有的話日曆要重新同步
+function changesSchedule(functionName, args) {
+  if (functionName === 'savePlaceOrder') return true;
+  if (functionName === 'saveItem' || functionName === 'saveItems' || functionName === 'deleteItem') {
+    return args[0] === 'places' || args[0] === 'trips';
+  }
+  return false;
+}
+
+// 改完行程後等 5 秒（讓你連續改好幾個），再在背景同步到 Google 日曆
+var calendarTimer = null;
+function scheduleCalendarSync() {
+  if (!state.hasCalendar || !state.tripId) return;
+  if (calendarTimer) clearTimeout(calendarTimer);
+  var tripId = state.tripId;
+  calendarTimer = setTimeout(function () {
+    calendarTimer = null;
+    google.script.run
+      .withSuccessHandler(function () { toast('📅 已自動同步到 Google 日曆'); })
+      .withFailureHandler(function (error) { toast('日曆自動同步失敗：' + error.message); })
+      .syncCalendar(tripId);
+  }, 5000);
 }
 
 function reload() {
@@ -601,6 +629,7 @@ function setData(data) {
   state.places = data.places;
   state.expenses = data.expenses;
   state.packing = data.packing;
+  state.hasCalendar = !!data.hasCalendar;
   if (tripChanged) {
     state.selectedDay = null;
     state.weather = {};
@@ -710,7 +739,8 @@ function renderPlaceCard(place, number, color) {
 
   var html = '<div class="card' + focus + '" draggable="true" data-id="' + esc(place.id) + '">';
   html += '<span class="num" style="background:' + (color || '#9ca3af') + '">' + (color ? number : '•') + '</span>';
-  html += '<div class="info"><div class="name">' + esc(place.name) + '</div>';
+  var linkMark = place.linkId ? '🔗 ' : '';
+  html += '<div class="info"><div class="name">' + linkMark + esc(place.name) + '</div>';
   html += '<div class="meta">' + esc(meta.join(' · ')) + '</div></div>';
   html += '<div class="actions">';
   html += '<button data-act="up" title="往上">▲</button>';
@@ -1503,7 +1533,7 @@ var formState = null;
 
 function openForm(options) {
   formState = options;
-  formState.picked = {};        // 表單裡搜尋並選好的地點
+  formState.picked = options.picked || {}; // 表單裡搜尋並選好的地點（編輯時會先帶入原本的地點）
   formState.searchResults = {}; // 表單裡每個搜尋框的搜尋結果
   var values = options.values || {};
   var html = '<h2>' + esc(options.title) + '</h2>';
@@ -1537,11 +1567,13 @@ function openForm(options) {
       html += ' placeholder="' + esc(field.placeholder || '') + '"';
       html += ' onkeydown="if (event.key === \'Enter\') { formSearchPlace(\'' + field.key + '\'); return false; }">';
       html += '<button type="button" class="btn small" onclick="formSearchPlace(\'' + field.key + '\')">搜尋</button></div>';
-      html += '<div class="muted" id="pick-' + field.key + '"></div>';
+      var preset = formState.picked[field.key];
+      html += '<div class="muted" id="pick-' + field.key + '">' + (preset ? '✓ 已選：' + esc(preset.name) + (preset.address ? ' · ' + esc(preset.address) : '') : '') + '</div>';
       html += '<div class="search-results" id="results-' + field.key + '"></div>';
     } else {
       var step = field.type === 'number' ? ' step="0.01" inputmode="decimal"' : '';
-      html += '<input type="' + field.type + '" name="' + field.key + '" value="' + esc(value) + '"' + step + '>';
+      var placeholder = field.placeholder ? ' placeholder="' + esc(field.placeholder) + '"' : '';
+      html += '<input type="' + field.type + '" name="' + field.key + '" value="' + esc(value) + '"' + step + placeholder + '>';
     }
     if (field.help) html += '<div class="muted">' + esc(field.help) + '</div>';
     html += '</div>';
@@ -1553,7 +1585,7 @@ function openForm(options) {
     html += '<button class="btn primary" onclick="closeForm()">好</button>';
   } else {
     html += '<button class="btn" onclick="closeForm()">取消</button>';
-    html += '<button class="btn primary" onclick="formSave()">儲存</button>';
+    html += '<button class="btn primary" onclick="formSave()">' + esc(options.saveLabel || '儲存') + '</button>';
   }
   html += '</div>';
 
@@ -1630,7 +1662,7 @@ var CURRENCIES = [
   { value: 'SGD', label: 'SGD 新加坡幣' }
 ];
 
-// 可以選的時區（同步到 Google 日曆時，行程的時間會用這個時區）
+// 可以選的時區（同步到 Google 日曆時，只有沒有座標的地點會用這個時區）
 var TIME_ZONES = [
   { value: 'America/Los_Angeles', label: '美國西岸（洛杉磯、舊金山、西雅圖）' },
   { value: 'America/Denver', label: '美國山區（丹佛、鳳凰城以外）' },
@@ -1698,7 +1730,7 @@ function openTripForm(trip) {
       { key: 'end', label: '結束日期', type: 'date', required: true },
       { key: 'members', label: '成員', type: 'text', help: '用逗號分開，例如：小明, 小華, 阿美' },
       { key: 'currency', label: '貨幣', type: 'select', options: currencyOptions },
-      { key: 'timeZone', label: '時區', type: 'select', options: timeZoneOptions, help: '旅行目的地的時區。同步到 Google 日曆時，行程的時間會用這個時區。' }
+      { key: 'timeZone', label: '時區', type: 'select', options: timeZoneOptions, help: '行程的時間都是當地時間。同步到 Google 日曆時，會依每個地點的位置自動找出當地時區；這裡的時區只給沒有位置的地點用。' }
     ],
     onSave: function (v) {
       if (v.end < v.start) return '結束日期不能早於開始日期';
@@ -1736,15 +1768,23 @@ function openPlaceForm(place) {
     categoryOptions.push({ value: PLACE_CATEGORIES[j], label: PLACE_CATEGORIES[j] });
   }
   var values = place ? Object.assign({}, place, { date: dayOf(place) }) : { category: '景點', date: state.selectedDay || '' };
-  var linked = linkedPlaceOf(place);
-  var nameHelp = linked ? '這站跟「' + linked.name + '」是同一趟交通，刪除時會一起刪除。' : '';
+  var group = groupOf(place);
+  var intro = '';
+  if (group.length > 1) {
+    var kind = place.category === '住宿' ? '住宿' : '交通';
+    var opener = kind === '住宿' ? 'openHotelForm' : 'openTransportForm';
+    intro = '🔗 這站屬於一組' + kind + '（共 ' + group.length + ' 站），刪除時會整組一起刪除。' +
+      '<div style="margin-top:8px"><button type="button" class="btn small primary" onclick="' + opener + '(groupOf(findById(state.places, \'' + esc(place.id) + '\')))">✏️ 編輯整組' + kind + '</button></div>' +
+      '<div class="muted" style="margin-top:6px">下面只改這一站（例如這天的時間或備註）。</div>';
+  }
 
   openForm({
     title: place ? '編輯地點' : '新增地點',
     values: values,
-    deleteMessage: linked ? '這站跟「' + linked.name + '」是同一趟交通，兩站會一起刪除。確定要刪除嗎？' : '',
+    intro: intro,
+    deleteMessage: group.length > 1 ? '這站屬於一組（共 ' + group.length + ' 站），會整組一起刪除。確定要刪除嗎？' : '',
     fields: [
-      { key: 'name', label: '名稱', type: 'text', required: true, help: nameHelp },
+      { key: 'name', label: '名稱', type: 'text', required: true },
       { key: 'date', label: '哪一天', type: 'select', options: dayOptions },
       { key: 'time', label: '時間', type: 'time' },
       { key: 'category', label: '分類', type: 'select', options: categoryOptions },
@@ -1809,61 +1849,254 @@ function formPickPlace(key, index) {
   document.getElementById('results-' + key).innerHTML = '';
 }
 
-// ---------- 同步到 Google 日曆 ----------
-function syncToCalendar() {
+// ---------- Google 日曆 ----------
+// 日曆建在網站擁有者的帳號下，旅伴輸入自己的 Gmail 就能加入（只能看）
+function openCalendarPanel() {
   var trip = currentTrip();
   if (!trip) return;
-  if (!trip.timeZone) {
-    toast('請先選這個旅行的時區，再同步日曆');
-    openTripForm(trip);
-    return;
-  }
-  if (!confirm('要把「' + trip.name + '」的行程同步到 Google 日曆嗎？\n\n會建立（或更新）一個叫「旅行：' + trip.name + '」的日曆。之前同步的活動會先刪掉再重建。')) return;
-  call('syncCalendar', [trip.id], function (result) {
-    openForm({
-      title: '已同步到 Google 日曆',
-      fields: [],
-      intro: '已把 ' + result.count + ' 個行程放進「' + result.calendarName + '」日曆。<br><br>' +
-        '想讓旅伴也看到：打開<a target="_blank" href="' + esc(result.settingsUrl) + '">日曆設定</a>，' +
-        '在「與特定使用者共用」加入他們的 Gmail。之後行程有改，再按一次「📅 日曆」就會更新。',
-      hideSave: true
-    });
+  var savedEmail = '';
+  try {
+    savedEmail = localStorage.getItem('calendarEmail') || '';
+  } catch (e) {}
+
+  var status = state.hasCalendar
+    ? '已經有「旅行：' + esc(trip.name) + '」日曆。改了行程後，幾秒內會<b>自動同步</b>。'
+    : '還沒有日曆。按下面的按鈕，或直接輸入 Gmail 加入，就會建立「旅行：' + esc(trip.name) + '」日曆。';
+
+  openForm({
+    title: '📅 Google 日曆',
+    intro: status + '<div style="margin-top:10px"><button type="button" class="btn" onclick="runCalendarSync()">🔄 現在同步一次</button></div>',
+    values: { email: savedEmail },
+    saveLabel: '加入日曆',
+    fields: [
+      {
+        key: 'email', label: '把我加進日曆', type: 'email', required: true, placeholder: 'name@gmail.com',
+        help: '輸入你的 Gmail，按「加入日曆」。你的 Google 日曆就會出現這個旅行的行程（只能看，不能改）。Google 也會寄一封通知信給你。'
+      }
+    ],
+    onSave: function (v) {
+      try {
+        localStorage.setItem('calendarEmail', v.email);
+      } catch (e) {}
+      call('joinCalendar', [trip.id, v.email], function (result) {
+        state.hasCalendar = true;
+        openForm({
+          title: '已加入日曆',
+          fields: [],
+          hideSave: true,
+          intro: '已把 <b>' + esc(result.email) + '</b> 加進「' + esc(result.calendarName) + '」。<br><br>' +
+            '如果你的 Google 日曆還沒出現它，請<a target="_blank" href="' + esc(result.addUrl) + '">點這裡加到我的日曆</a>' +
+            '（要用 ' + esc(result.email) + ' 登入 Google）。'
+        });
+      });
+    }
   });
 }
 
-// 某一天第一站的順序數字；那天沒有地點的話回傳 1
-function firstOrderOfDay(date) {
+function runCalendarSync() {
+  var trip = currentTrip();
+  closeForm();
+  call('syncCalendar', [trip.id], function (result) {
+    state.hasCalendar = true;
+    toast('📅 已把 ' + result.count + ' 個行程同步到「' + result.calendarName + '」');
+  });
+}
+
+// 某一天的地點，但不算某一組（編輯整組時，先把原本那組排除）
+function placesOfDayExcept(date, linkId) {
   var list = placesOfDay(date);
-  if (list.length === 0) return 1;
-  return Number(list[0].order || 0);
-}
-
-// 找出跟這個地點連動的另一站（交通的起點或終點）
-function linkedPlaceOf(place) {
-  if (!place || !place.linkId) return null;
-  for (var i = 0; i < state.places.length; i++) {
-    var other = state.places[i];
-    if (other.linkId === place.linkId && other.id !== place.id) return other;
+  var result = [];
+  for (var i = 0; i < list.length; i++) {
+    if (!linkId || list[i].linkId !== linkId) result.push(list[i]);
   }
-  return null;
+  return result;
 }
 
-// ---------- 交通表單：一次新增起點和終點兩站 ----------
-function openTransportForm() {
+// 某一天第一站的順序數字減 1（新的地點排在最前面用）
+function orderBeforeFirst(date, linkId) {
+  var list = placesOfDayExcept(date, linkId);
+  if (list.length === 0) return 1;
+  return Number(list[0].order || 0) - 1;
+}
+
+// 某一天最後一站的順序數字加 1（新的地點排在最後面用）
+function orderAfterLast(date, linkId) {
+  var list = placesOfDayExcept(date, linkId);
+  if (list.length === 0) return 1;
+  return Number(list[list.length - 1].order || 0) + 1;
+}
+
+// 找出跟這個地點同一組的所有地點（交通或住宿），依日期和順序排好
+function groupOf(place) {
+  var list = [];
+  if (!place || !place.linkId) return list;
+  for (var i = 0; i < state.places.length; i++) {
+    if (state.places[i].linkId === place.linkId) list.push(state.places[i]);
+  }
+  list.sort(function (a, b) {
+    if (a.date !== b.date) return a.date < b.date ? -1 : 1;
+    return Number(a.order || 0) - Number(b.order || 0);
+  });
+  return list;
+}
+
+function dayOptionsOf(trip) {
+  var days = listDays(trip);
+  var options = [{ value: '', label: '未安排' }];
+  for (var i = 0; i < days.length; i++) {
+    options.push({ value: days[i], label: '第 ' + (i + 1) + ' 天（' + formatDay(days[i]) + '）' });
+  }
+  return options;
+}
+
+function pickedFrom(place) {
+  return { name: place.name, address: place.address, lat: place.lat, lng: place.lng };
+}
+
+// 新增或整組重建
+function saveGroup(group, items, message) {
+  var onDone = function (data) {
+    setData(data);
+    toast(message);
+    fitPoints(items);
+  };
+  if (group) {
+    call('replaceGroup', [state.tripId, group[0].linkId, items], onDone);
+  } else {
+    call('saveItems', ['places', items, true], onDone);
+  }
+}
+
+// ---------- 住宿表單：住幾晚，每晚都會出現在那天 ----------
+// 入住那天到退房前一天：每天最後一站；退房那天：第一站
+function openHotelForm(group) {
   var trip = currentTrip();
   if (!trip) {
     toast('請先建立一個旅行');
     return;
   }
   var days = listDays(trip);
-  var dayOptions = [{ value: '', label: '未安排' }];
+  var dayOptions = [];
   for (var i = 0; i < days.length; i++) {
     dayOptions.push({ value: days[i], label: '第 ' + (i + 1) + ' 天（' + formatDay(days[i]) + '）' });
   }
+  if (dayOptions.length === 0) {
+    toast('這個旅行沒有日期');
+    return;
+  }
+
+  var values;
+  var picked = {};
+  if (group) {
+    var first = group[0];
+    var last = group[group.length - 1];
+    var isCheckout = group.length > 1 && last.note.indexOf('退房') === 0;
+    values = {
+      hotel: first.name,
+      checkIn: first.date,
+      checkInTime: first.time,
+      checkOut: isCheckout ? last.date : first.date,
+      checkOutTime: isCheckout ? last.time : '',
+      note: noteAfterPrefix(first.note)
+    };
+    picked.hotel = pickedFrom(first);
+  } else {
+    var startDay = state.selectedDay || days[0];
+    var nextIndex = Math.min(days.indexOf(startDay) + 1, days.length - 1);
+    values = { checkIn: startDay, checkInTime: '15:00', checkOut: days[nextIndex], checkOutTime: '11:00' };
+  }
 
   openForm({
-    title: '新增交通',
-    values: { date: state.selectedDay || '', toDate: state.selectedDay || '' },
+    title: group ? '編輯住宿（整組）' : '新增住宿',
+    values: values,
+    picked: picked,
+    fields: [
+      { key: 'hotel', label: '飯店', type: 'placeSearch', required: true, placeholder: '例如：Motel 6 San Diego Airport' },
+      { key: 'checkIn', label: '入住日期', type: 'select', options: dayOptions },
+      { key: 'checkInTime', label: '入住時間', type: 'time' },
+      { key: 'checkOut', label: '退房日期', type: 'select', options: dayOptions, help: '住幾晚就會在那幾天都顯示，退房那天顯示在第一站' },
+      { key: 'checkOutTime', label: '退房時間', type: 'time' },
+      { key: 'note', label: '備註', type: 'textarea', help: '例如：訂房代號' }
+    ],
+    onSave: function (v) {
+      var inIndex = days.indexOf(v.checkIn);
+      var outIndex = days.indexOf(v.checkOut);
+      if (outIndex < inIndex) return '退房日期不能早於入住日期';
+      var linkId = group ? group[0].linkId : '';
+      var nights = outIndex - inIndex;
+      var extra = v.note ? '。' + v.note : '';
+      var items = [];
+
+      function hotelItem(date, order, time, note) {
+        return {
+          tripId: state.tripId, name: v.hotel.name, address: v.hotel.address,
+          lat: v.hotel.lat, lng: v.hotel.lng, category: '住宿',
+          date: date, order: order, time: time, note: note
+        };
+      }
+
+      if (nights === 0) {
+        // 當天來回（不過夜）
+        items.push(hotelItem(v.checkIn, orderAfterLast(v.checkIn, linkId), v.checkInTime, '入住' + extra));
+      } else {
+        for (var d = inIndex; d < outIndex; d++) {
+          var night = d - inIndex + 1;
+          var note = night === 1 ? '入住（共 ' + nights + ' 晚）' + extra : '續住 第 ' + night + ' 晚' + extra;
+          var time = night === 1 ? v.checkInTime : '';
+          items.push(hotelItem(days[d], orderAfterLast(days[d], linkId), time, note));
+        }
+        items.push(hotelItem(v.checkOut, orderBeforeFirst(v.checkOut, linkId), v.checkOutTime, '退房' + extra));
+      }
+      saveGroup(group, items, '已' + (group ? '更新' : '加入') + '住宿：' + v.hotel.name + '（' + nights + ' 晚）');
+    },
+    onDelete: group ? function () {
+      call('deleteItem', ['places', group[0].id, state.tripId], setData);
+    } : null,
+    deleteMessage: group ? '會刪除這個住宿的全部 ' + group.length + ' 站，確定嗎？' : ''
+  });
+}
+
+// 備註裡「入住（共 3 晚）。xxx」這種，取出「。」後面使用者自己寫的部分
+function noteAfterPrefix(note) {
+  var index = String(note || '').indexOf('。');
+  if (index === -1) return '';
+  return note.slice(index + 1);
+}
+
+// ---------- 交通表單：一次新增起點和終點兩站 ----------
+function openTransportForm(group) {
+  var trip = currentTrip();
+  if (!trip) {
+    toast('請先建立一個旅行');
+    return;
+  }
+  var dayOptions = dayOptionsOf(trip);
+
+  var values = { date: state.selectedDay || '', toDate: state.selectedDay || '' };
+  var picked = {};
+  if (group) {
+    var start = group[0];
+    var end = group[group.length - 1];
+    // 備註的格式是「班次 出發，前往 終點。使用者的備註」
+    var match = String(start.note || '').match(/^(.*?)\s*出發，前往 /);
+    values = {
+      title: match ? match[1] : '',
+      from: start.name, date: dayOf(start), fromTime: start.time,
+      to: end.name, toDate: dayOf(end), toTime: end.time,
+      note: noteAfterPrefix(start.note)
+    };
+    picked.from = pickedFrom(start);
+    picked.to = pickedFrom(end);
+  }
+
+  openForm({
+    title: group ? '編輯交通（整組）' : '新增交通',
+    values: values,
+    picked: picked,
+    deleteMessage: group ? '起點和終點兩站會一起刪除，確定嗎？' : '',
+    onDelete: group ? function () {
+      call('deleteItem', ['places', group[0].id, state.tripId], setData);
+    } : null,
     fields: [
       { key: 'title', label: '班次／名稱', type: 'text', help: '例如：AA 2245 航班、新幹線 Hikari 503' },
       { key: 'from', label: '起點', type: 'placeSearch', required: true, placeholder: '例如：芝加哥 歐海爾機場' },
@@ -1881,7 +2114,8 @@ function openTransportForm() {
       if (date !== '' && toDate === date && v.fromTime && v.toTime && v.toTime < v.fromTime) {
         return '抵達時間比出發時間早，如果是隔天抵達，請把抵達日期改成隔天';
       }
-      var count = placesOfDay(date).length;
+      var linkId = group ? group[0].linkId : '';
+      var count = placesOfDayExcept(date, linkId).length;
       var title = v.title ? v.title + ' ' : '';
 
       var startNote = title + '出發，前往 ' + v.to.name;
@@ -1907,15 +2141,11 @@ function openTransportForm() {
         category: '交通',
         date: toDate,
         // 同一天就排在起點後面；不同天（例如紅眼班機）就排在抵達那天的第一站
-        order: toDate === date ? count + 2 : firstOrderOfDay(toDate) - 1,
+        order: toDate === date ? count + 2 : orderBeforeFirst(toDate, linkId),
         time: v.toTime,
         note: title + '抵達，從 ' + v.from.name + ' 出發'
       };
-      call('saveItems', ['places', [start, end], true], function (data) {
-        setData(data);
-        toast('已加入交通：' + v.from.name + ' → ' + v.to.name);
-        fitPoints([start, end]);
-      });
+      saveGroup(group, [start, end], '已' + (group ? '更新' : '加入') + '交通：' + v.from.name + ' → ' + v.to.name);
     }
   });
 }
@@ -2058,10 +2288,13 @@ function start() {
     openPlaceForm(null);
   });
   document.getElementById('btn-add-transport').addEventListener('click', function () {
-    openTransportForm();
+    openTransportForm(null);
+  });
+  document.getElementById('btn-add-hotel').addEventListener('click', function () {
+    openHotelForm(null);
   });
   document.getElementById('btn-calendar').addEventListener('click', function () {
-    syncToCalendar();
+    openCalendarPanel();
   });
   document.getElementById('modal').addEventListener('click', function (event) {
     if (event.target.id === 'modal') closeForm();
