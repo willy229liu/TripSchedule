@@ -190,9 +190,26 @@
     .bar-line .bar { flex: 1; height: 10px; background: #f3f4f6; border-radius: 5px; overflow: hidden; }
     .bar-line .bar div { height: 100%; background: #2b6cb0; }
     .bar-line .amount { width: 90px; text-align: right; flex-shrink: 0; }
-    table.people { width: 100%; border-collapse: collapse; font-size: 13px; }
-    table.people th, table.people td { padding: 6px 4px; text-align: right; border-bottom: 1px solid #f3f4f6; }
-    table.people th:first-child, table.people td:first-child { text-align: left; }
+    .bar-line .percent { width: 34px; text-align: right; flex-shrink: 0; color: #6b7280; font-size: 12px; }
+    /* 費用分頁：旅伴、總覽卡片、結算 */
+    .members { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    .member { display: flex; align-items: center; gap: 6px; background: #f3f4f6; border-radius: 20px; padding: 3px 10px 3px 3px; font-size: 13px; }
+    .avatar { width: 24px; height: 24px; border-radius: 50%; color: #fff; font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+    .money-card { border: 1px solid #e5e7eb; border-radius: 12px; padding: 14px; background: #fff; }
+    .money-card .label { font-size: 13px; color: #6b7280; display: flex; align-items: center; gap: 6px; }
+    .money-card .big { font-size: 26px; font-weight: 800; margin: 4px 0 2px; letter-spacing: -0.5px; }
+    .money-card .small { font-size: 12px; color: #6b7280; }
+    .money-card .small.plus { color: #047857; font-weight: 600; }
+    .money-card .small.minus { color: #b91c1c; font-weight: 600; }
+    .money-card-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px; }
+    .money-card-grid .big { font-size: 20px; }
+    .settle-card { background: #153e75; color: #fff; border-radius: 12px; padding: 16px; margin-bottom: 12px; }
+    .settle-card .title { font-size: 12px; font-weight: 700; letter-spacing: 2px; color: #bfdbfe; margin-bottom: 8px; }
+    .settle-item { padding: 10px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.15); }
+    .settle-item:last-of-type { border-bottom: none; }
+    .settle-item .who { font-size: 16px; font-weight: 700; }
+    .settle-item .money { font-size: 28px; font-weight: 800; color: #9ae6b4; }
+    .settle-card .note { font-size: 12px; color: #bfdbfe; margin-top: 8px; padding-top: 8px; border-top: 1px solid rgba(255, 255, 255, 0.15); }
     .plus { color: #047857; }
     .minus { color: #b91c1c; }
     .expense {
@@ -499,6 +516,15 @@ function formatMoney(cents) {
   var currency = trip ? trip.currency : '';
   var amount = (cents / 100).toLocaleString('zh-TW', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
   return amount + ' ' + esc(currency || '');
+}
+
+// 旅伴的圓形頭像：顯示名字的第一個字，每個人不同顏色
+var AVATAR_COLORS = ['#2b6cb0', '#d97706', '#059669', '#db2777', '#7c3aed', '#0891b2', '#dc2626', '#4b5563'];
+
+function avatarHtml(name, index) {
+  var color = AVATAR_COLORS[index % AVATAR_COLORS.length];
+  var letter = String(name).charAt(0).toUpperCase();
+  return '<span class="avatar" style="background:' + color + '">' + esc(letter) + '</span>';
 }
 
 function currentTrip() {
@@ -1156,42 +1182,72 @@ function renderCosts() {
     byCategory[category] = (byCategory[category] || 0) + cents;
   }
   var people = calcPeople();
-  var peopleCount = Object.keys(people).length;
+  var names = Object.keys(people);
 
-  var html = '<div class="row" style="margin-bottom:12px"><button class="btn primary grow" onclick="openExpenseForm(null)">＋ 新增費用</button></div>';
+  // 旅伴
+  var html = '<div class="box"><div class="row" style="justify-content:space-between;margin-bottom:8px">';
+  html += '<h3 style="margin:0">旅伴（' + names.length + ' 人）</h3>';
+  html += '<button class="btn small" onclick="openTripForm(currentTrip())">編輯旅伴</button></div>';
+  html += '<div class="members">';
+  if (names.length === 0) {
+    html += '<span class="muted">還沒有旅伴，按「編輯旅伴」加入。</span>';
+  }
+  for (var m = 0; m < names.length; m++) {
+    html += '<span class="member">' + avatarHtml(names[m], m) + esc(names[m]) + '</span>';
+  }
+  html += '</div></div>';
 
-  html += '<div class="stat-row">';
-  html += '<div class="stat"><div class="label">總花費</div><div class="value">' + formatMoney(total) + '</div></div>';
-  html += '<div class="stat"><div class="label">每人平均</div><div class="value">' + (peopleCount > 0 ? formatMoney(Math.round(total / peopleCount)) : '-') + '</div></div>';
-  html += '</div>';
+  html += '<div class="row" style="margin-bottom:12px"><button class="btn primary grow" onclick="openExpenseForm(null)">＋ 新增支出</button></div>';
 
+  // 旅程總支出
+  html += '<div class="money-card" style="margin-bottom:8px"><div class="label">旅程總支出</div>';
+  html += '<div class="big">' + formatMoney(total) + '</div>';
+  html += '<div class="small">' + state.expenses.length + ' 筆支出 · ' + esc(trip.currency || '') + '</div></div>';
+
+  // 每個人的應付總額和實際代墊
+  if (names.length > 0) {
+    html += '<div class="money-card-grid">';
+    for (var p = 0; p < names.length; p++) {
+      var person = people[names[p]];
+      var balance = person.paid - person.share;
+      html += '<div class="money-card"><div class="label">' + avatarHtml(names[p], p) + esc(names[p]) + ' 的應付總額</div>';
+      html += '<div class="big">' + formatMoney(person.share) + '</div>';
+      html += '<div class="small">實際代墊 ' + formatMoney(person.paid) + '</div>';
+      if (balance > 0) {
+        html += '<div class="small plus">多付了 ' + formatMoney(balance) + '</div>';
+      } else if (balance < 0) {
+        html += '<div class="small minus">還要補 ' + formatMoney(-balance) + '</div>';
+      } else {
+        html += '<div class="small">剛好打平</div>';
+      }
+      html += '</div>';
+    }
+    html += '</div>';
+  }
+
+  // 結算：誰要轉給誰多少錢
   if (total > 0) {
-    html += '<div class="box"><h3>分類</h3>';
+    var settlement = calcSettlement(people);
+    html += '<div class="settle-card"><div class="title">結算</div>';
+    if (settlement.length === 0) {
+      html += '<div class="settle-item"><div class="who">大家都打平了，不用轉帳</div></div>';
+    }
+    for (var s = 0; s < settlement.length; s++) {
+      html += '<div class="settle-item"><div class="who">' + esc(settlement[s].from) + ' 應轉給 ' + esc(settlement[s].to) + '</div>';
+      html += '<div class="money">' + formatMoney(settlement[s].amount) + '</div></div>';
+    }
+    html += '<div class="note">已經把大家互相代墊的錢抵銷，用最少的轉帳次數算好。</div></div>';
+
+    // 支出分類
+    html += '<div class="box"><h3>支出分類</h3>';
     for (var c = 0; c < COST_CATEGORIES.length; c++) {
       var name = COST_CATEGORIES[c];
       if (!byCategory[name]) continue;
       var percent = Math.round(byCategory[name] / total * 100);
       html += '<div class="bar-line"><span class="label">' + esc(name) + '</span>';
       html += '<span class="bar"><div style="width:' + percent + '%"></div></span>';
+      html += '<span class="percent">' + percent + '%</span>';
       html += '<span class="amount">' + formatMoney(byCategory[name]) + '</span></div>';
-    }
-    html += '</div>';
-
-    html += '<div class="box"><h3>每人結算</h3><table class="people"><tr><th>成員</th><th>已付</th><th>應付</th><th>差額</th></tr>';
-    for (var person in people) {
-      var balance = people[person].paid - people[person].share;
-      var cls = balance > 0 ? 'plus' : (balance < 0 ? 'minus' : '');
-      html += '<tr><td>' + esc(person) + '</td><td>' + formatMoney(people[person].paid) + '</td>';
-      html += '<td>' + formatMoney(people[person].share) + '</td>';
-      html += '<td class="' + cls + '">' + (balance > 0 ? '+' : '') + formatMoney(balance) + '</td></tr>';
-    }
-    html += '</table>';
-    var settlement = calcSettlement(people);
-    if (settlement.length > 0) {
-      html += '<h3 style="margin-top:12px">建議這樣還錢</h3>';
-      for (var s = 0; s < settlement.length; s++) {
-        html += '<div style="margin-bottom:4px">' + esc(settlement[s].from) + ' → ' + esc(settlement[s].to) + '：<b>' + formatMoney(settlement[s].amount) + '</b></div>';
-      }
     }
     html += '</div>';
   }
