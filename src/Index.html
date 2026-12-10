@@ -49,8 +49,41 @@
       white-space: nowrap;
     }
     .icon-btn:hover { background: rgba(255, 255, 255, 0.25); }
-    #busy { font-size: 13px; opacity: 0; transition: opacity 0.2s; white-space: nowrap; }
-    #busy.show { opacity: 0.85; }
+    #busy { font-size: 13px; opacity: 0; transition: opacity 0.2s; white-space: nowrap; display: flex; align-items: center; gap: 6px; }
+    #busy.show { opacity: 0.9; }
+    .mini-spinner {
+      width: 12px;
+      height: 12px;
+      border: 2px solid rgba(255, 255, 255, 0.35);
+      border-top-color: #fff;
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+      flex-shrink: 0;
+    }
+    /* 畫面最上方的載入條：跟伺服器拿資料或存檔時會一直跑 */
+    #loading-bar { position: fixed; top: 0; left: 0; right: 0; height: 3px; z-index: 4000; overflow: hidden; display: none; }
+    #loading-bar.show { display: block; }
+    #loading-bar::before {
+      content: '';
+      position: absolute;
+      top: 0;
+      left: -40%;
+      width: 40%;
+      height: 100%;
+      background: #60a5fa;
+      animation: loading-slide 1s ease-in-out infinite;
+    }
+    @keyframes loading-slide { from { left: -40%; } to { left: 100%; } }
+    .loading-box { padding: 40px 16px; text-align: center; color: #6b7280; font-size: 14px; }
+    .loading-box .big-spinner {
+      width: 28px;
+      height: 28px;
+      margin: 0 auto 12px;
+      border: 3px solid #e5e7eb;
+      border-top-color: #1e3a5f;
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+    }
     #trip-dates { font-size: 13px; opacity: 0.8; white-space: nowrap; }
 
     /* ---------- 主畫面：電腦版左邊清單、右邊地圖 ---------- */
@@ -382,7 +415,7 @@
     <button class="icon-btn" id="btn-edit-trip" title="編輯旅行">編輯</button>
     <button class="icon-btn" id="btn-calendar" title="同步到 Google 日曆">📅 日曆</button>
     <button class="icon-btn" id="btn-new-trip" title="新增旅行">＋ 旅行</button>
-    <span id="busy">儲存中…</span>
+    <span id="busy"><span class="mini-spinner"></span><span id="busy-text">儲存中…</span></span>
   </header>
 
   <main>
@@ -408,7 +441,7 @@
             <button class="btn small" id="btn-add-hotel">＋ 住宿（多晚）</button>
           </div>
         </div>
-        <div id="plan-days"></div>
+        <div id="plan-days"><div class="loading-box"><div class="big-spinner"></div>正在載入行程…</div></div>
       </div>
 
       <div class="tab-page" id="tab-cost"></div>
@@ -419,6 +452,7 @@
   </main>
 
   <div id="modal"><div class="sheet" id="modal-sheet"></div></div>
+  <div id="loading-bar"></div>
   <div id="toast"></div>
   <script id="start-data" type="application/json"><?!= startData ?></script>
   <div id="sync-status"><span class="spinner"></span><span id="sync-status-text"></span></div>
@@ -437,6 +471,7 @@ var state = {
   searchResults: [],
   weather: {},
   busyCount: 0,
+  byTrip: {},       // 每個旅行的資料（切換旅行時馬上顯示用）
   pendingFit: null
 };
 
@@ -473,19 +508,32 @@ function toast(message) {
   }, 3000);
 }
 
-function setBusy(change) {
+// 跟伺服器溝通時，顯示上方的載入條和「載入中…／儲存中…」
+function setBusy(change, label) {
   state.busyCount = state.busyCount + change;
+  if (label) {
+    document.getElementById('busy-text').textContent = label;
+  }
   var el = document.getElementById('busy');
+  var bar = document.getElementById('loading-bar');
   if (state.busyCount > 0) {
     el.classList.add('show');
+    bar.classList.add('show');
   } else {
     el.classList.remove('show');
+    bar.classList.remove('show');
   }
+}
+
+function busyLabel(functionName) {
+  if (functionName === 'getData') return '載入中…';
+  if (functionName === 'searchPlaces') return '搜尋中…';
+  return '儲存中…';
 }
 
 // 呼叫 Code.gs 裡的函式
 function call(functionName, args, onDone) {
-  setBusy(1);
+  setBusy(1, busyLabel(functionName));
   var runner = google.script.run
     .withSuccessHandler(function (result) {
       setBusy(-1);
@@ -747,6 +795,7 @@ function setData(data) {
   state.expenses = data.expenses;
   state.packing = data.packing;
   state.hasCalendar = !!data.hasCalendar;
+  state.byTrip[data.tripId] = data; // 記下來，切換回這個旅行時可以馬上顯示
   if (tripChanged) {
     state.selectedDay = null;
     state.weather = {};
@@ -2340,8 +2389,24 @@ function readStartData(savedTripId) {
     return null;
   }
   if (!all || !all.trips || all.trips.length === 0) return null;
+  state.byTrip = all.byTrip;
   if (all.byTrip[savedTripId]) return all.byTrip[savedTripId];
   return all.byTrip[all.trips[0].id];
+}
+
+// 在背景直接讀試算表拿最新資料（不顯示「載入中」），拿到後更新畫面
+function refreshInBackground() {
+  google.script.run.withSuccessHandler(function (data) {
+    state.byTrip[data.tripId] = data;
+    if (data.tripId === state.tripId && !formState && !dragId && state.busyCount === 0) {
+      state.trips = data.trips;
+      state.places = data.places;
+      state.expenses = data.expenses;
+      state.packing = data.packing;
+      state.hasCalendar = !!data.hasCalendar;
+      renderAll();
+    }
+  }).getData(state.tripId, true);
 }
 
 function start() {
@@ -2355,7 +2420,14 @@ function start() {
     });
   }
   document.getElementById('trip-select').addEventListener('change', function () {
-    call('getData', [this.value], setData);
+    var data = state.byTrip[this.value];
+    if (data) {
+      // 已經有這個旅行的資料：馬上顯示，再在背景拿最新的
+      setData(data);
+      refreshInBackground();
+    } else {
+      call('getData', [this.value], setData);
+    }
   });
   document.getElementById('btn-new-trip').addEventListener('click', function () {
     openTripForm(null);
@@ -2392,6 +2464,8 @@ function start() {
   var startData = readStartData(savedTripId);
   if (startData) {
     setData(startData);
+    // 網頁裡的資料可能來自快取，在背景再拿一次最新的
+    refreshInBackground();
   } else {
     call('getData', [savedTripId], setData);
   }
@@ -2399,15 +2473,7 @@ function start() {
   // 每 60 秒自動更新一次，看到同行朋友的修改
   setInterval(function () {
     if (formState || dragId || state.busyCount > 0 || document.hidden) return;
-    google.script.run.withSuccessHandler(function (data) {
-      if (data.tripId === state.tripId && !formState && !dragId) {
-        state.trips = data.trips;
-        state.places = data.places;
-        state.expenses = data.expenses;
-        state.packing = data.packing;
-        renderAll();
-      }
-    }).getData(state.tripId);
+    refreshInBackground();
   }, 60000);
 }
 

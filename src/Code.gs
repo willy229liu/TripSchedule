@@ -111,41 +111,37 @@ function filterByTrip(rows, tripId) {
 }
 
 // 網頁一次拿到所有需要的資料：全部旅行 + 目前這個旅行的地點、費用、行李
-function getData(tripId) {
-  var trips = readTable('trips');
-
-  var found = false;
-  for (var i = 0; i < trips.length; i++) {
-    if (trips[i].id === tripId) {
-      found = true;
-    }
-  }
-  if (!found) {
-    tripId = '';
-    if (trips.length > 0) {
-      tripId = trips[0].id;
-    }
-  }
-
-  var data = {
-    trips: trips,
-    tripId: tripId,
-    places: [],
-    expenses: [],
-    packing: []
-  };
-  if (tripId !== '') {
-    data.places = filterByTrip(readTable('places'), tripId);
-    data.expenses = filterByTrip(readTable('expenses'), tripId);
-    data.packing = filterByTrip(readTable('packing'), tripId);
-    // 這個旅行是不是已經有 Google 日曆（有的話，改行程後會自動同步）
-    data.hasCalendar = !!PropertiesService.getScriptProperties().getProperty('calendar_' + tripId);
-  }
-  return data;
+// 讀某個旅行的資料。平常從快取拿（快很多）；fresh = true 時直接讀試算表
+function getData(tripId, fresh) {
+  var all = (fresh || writing) ? readAllData() : getStartData();
+  if (all.byTrip[tripId]) return all.byTrip[tripId];
+  if (all.trips.length > 0) return all.byTrip[all.trips[0].id];
+  return { trips: [], tripId: '', places: [], expenses: [], packing: [] };
 }
 
-// 每個旅行的資料都先準備好（網頁打開時用，網頁再依照上次看的旅行挑一個）
+// ---------- 快取 ----------
+// 打開試算表讀資料要 1.5～3 秒，所以把讀到的資料放在快取裡（最多 6 小時）
+// 每次存檔都會清掉快取；網頁打開後和每 60 秒也會直接讀一次試算表，順便更新快取
+var CACHE_KEY = 'allData';
+var writing = false; // 正在存檔時，一律直接讀試算表
+
 function getStartData() {
+  var cached = null;
+  try {
+    cached = CacheService.getScriptCache().get(CACHE_KEY);
+  } catch (e) {}
+  if (cached) return JSON.parse(cached);
+  return readAllData();
+}
+
+function clearDataCache() {
+  try {
+    CacheService.getScriptCache().remove(CACHE_KEY);
+  } catch (e) {}
+}
+
+// 直接讀試算表：每個旅行的資料都準備好，然後放進快取
+function readAllData() {
   var trips = readTable('trips');
   var places = readTable('places');
   var expenses = readTable('expenses');
@@ -163,7 +159,12 @@ function getStartData() {
       hasCalendar: !!props['calendar_' + id]
     };
   }
-  return { trips: trips, byTrip: byTrip };
+  var all = { trips: trips, byTrip: byTrip };
+  try {
+    // 快取每筆最多 100KB，太大就不放
+    CacheService.getScriptCache().put(CACHE_KEY, JSON.stringify(all), 21600);
+  } catch (e) {}
+  return all;
 }
 
 // ---------- 寫入資料 ----------
@@ -172,9 +173,12 @@ function getStartData() {
 function withLock(work) {
   var lock = LockService.getScriptLock();
   lock.waitLock(20000);
+  writing = true;
+  clearDataCache(); // 存檔中途出錯的話，也不會留下舊的快取
   try {
     return work();
   } finally {
+    writing = false;
     lock.releaseLock();
   }
 }
@@ -465,6 +469,7 @@ function syncCalendarNow(tripId) {
   if (!calendar) {
     calendar = CalendarApp.createCalendar(calendarName, { timeZone: fallbackZone });
     props.setProperty(key, calendar.getId());
+    clearDataCache(); // 網頁要知道這個旅行有日曆了
   }
   calendar.setName(calendarName);
   calendar.setTimeZone(fallbackZone);

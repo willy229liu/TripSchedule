@@ -279,6 +279,18 @@
     getDefaultCalendar: function () { return { getTimeZone: function () { return 'America/Chicago'; } }; }
   };
 
+  // 假的快取：用 window.fakeCache 可以查看
+  window.fakeCache = {};
+  window.CacheService = {
+    getScriptCache: function () {
+      return {
+        get: function (key) { return window.fakeCache[key] || null; },
+        put: function (key, value) { window.fakeCache[key] = value; },
+        remove: function (key) { delete window.fakeCache[key]; }
+      };
+    }
+  };
+
   window.LockService = {
     getScriptLock: function () {
       return { waitLock: function () {}, releaseLock: function () {} };
