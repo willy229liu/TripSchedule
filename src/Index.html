@@ -758,7 +758,7 @@ function isHotelNight(place) {
 // 卡片和地圖上顯示的時間
 function timeLabel(place) {
   if (isHotelNight(place)) return '最早入住 ' + place.time;
-  if (place.endTime) return place.time + '–' + place.endTime;
+  if (place.endTime && place.category !== '交通') return place.time + '–' + place.endTime;
   return place.time;
 }
 
@@ -1985,6 +1985,7 @@ function openPlaceForm(place) {
       { key: 'note', label: '備註', type: 'textarea' }
     ],
     onSave: function (v) {
+      if (v.category === '交通') v.endTime = ''; // 交通不用結束時間
       if (v.endTime && !v.time) return '要先填開始時間，才能填結束時間';
       if (v.endTime && v.endTime <= v.time) return '結束時間要比開始時間晚';
       var item = {
@@ -2012,6 +2013,25 @@ function openPlaceForm(place) {
       call('deleteItem', ['places', place.id, state.tripId], setData);
     } : null
   });
+  setupEndTimeField();
+}
+
+// 分類是「交通」時，隱藏並清空「結束時間」（交通用起點和終點兩站，不需要結束時間）
+function setupEndTimeField() {
+  var category = document.querySelector('#modal-sheet [name="category"]');
+  var endTime = document.querySelector('#modal-sheet [name="endTime"]');
+  if (!category || !endTime) return;
+  var box = endTime.closest('.field');
+  function update() {
+    if (category.value === '交通') {
+      endTime.value = '';
+      box.style.display = 'none';
+    } else {
+      box.style.display = '';
+    }
+  }
+  category.addEventListener('change', update);
+  update();
 }
 
 // 表單裡的地點搜尋

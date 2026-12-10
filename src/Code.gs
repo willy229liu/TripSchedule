@@ -654,7 +654,7 @@ function createPlaceEvent(calendarId, place, timeZone) {
   if (place.time) {
     // 有結束時間就用它；沒有的話預設 1 小時
     var end = addMinutes(place.date, place.time, 60);
-    if (place.endTime && place.endTime > place.time) end = { date: place.date, time: place.endTime };
+    if (place.endTime && place.endTime > place.time && place.category !== '交通') end = { date: place.date, time: place.endTime };
     event.start = localTime(place.date, place.time, timeZone);
     event.end = localTime(end.date, end.time, timeZone);
   } else {
