@@ -897,6 +897,10 @@ function addSearchResult(index) {
   call('saveItem', ['places', place], function (data) {
     setData(data);
     toast('已加入「' + r.name + '」');
+    // 地圖移到新加入的地點
+    if (map && !isMobile()) {
+      map.setView([parseFloat(r.lat), parseFloat(r.lng)], Math.max(map.getZoom(), 14));
+    }
   });
 }
 

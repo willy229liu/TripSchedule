@@ -163,7 +163,7 @@
             if (p.name.indexOf(query) !== -1 || query.indexOf(p.name) !== -1 || query === '*') {
               results.push({
                 formatted_address: p.address,
-                address_components: [{ long_name: p.name }],
+                address_components: [{ long_name: p.name, types: ['point_of_interest'] }],
                 geometry: { location: { lat: p.lat, lng: p.lng } }
               });
             }

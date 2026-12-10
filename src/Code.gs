@@ -2,6 +2,9 @@
 // 資料都存在這個 Google Sheets 的四個分頁裡。
 // 每個分頁的欄位順序要跟下面 fields 的順序一樣。
 
+// 下面這行讓程式只能存取「這一個」表格，不能存取你 Google Drive 裡的其他表格
+/** @OnlyCurrentDoc */
+
 var TABLES = {
   trips: {
     sheet: '旅行',
@@ -294,10 +297,7 @@ function searchPlaces(query) {
   }
   for (var i = 0; i < response.results.length && i < 5; i++) {
     var result = response.results[i];
-    var name = query;
-    if (result.address_components && result.address_components.length > 0) {
-      name = result.address_components[0].long_name;
-    }
+    var name = findPlaceName(result, query);
     list.push({
       name: name,
       address: result.formatted_address,
@@ -306,4 +306,20 @@ function searchPlaces(query) {
     });
   }
   return list;
+}
+
+// 地點的名稱：結果裡有景點、建築物或公園的名字就用它，
+// 沒有的話就用使用者輸入的文字（不要用門牌號碼或路名當名稱）
+function findPlaceName(result, query) {
+  var nameTypes = ['point_of_interest', 'establishment', 'premise', 'park', 'airport', 'natural_feature', 'train_station', 'transit_station'];
+  var components = result.address_components || [];
+  for (var i = 0; i < components.length; i++) {
+    var types = components[i].types || [];
+    for (var j = 0; j < types.length; j++) {
+      if (nameTypes.indexOf(types[j]) !== -1) {
+        return components[i].long_name;
+      }
+    }
+  }
+  return query;
 }
