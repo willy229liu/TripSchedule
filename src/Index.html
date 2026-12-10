@@ -1100,7 +1100,8 @@ function loadWeather() {
 
 // ================== 費用分頁 ==================
 function toCents(text) {
-  var number = parseFloat(String(text).replace(/,/g, ''));
+  // 只留下數字、小數點和負號，這樣「$118.40」「1,234」「NT$ 500」都讀得出來
+  var number = parseFloat(String(text).replace(/[^0-9.\-]/g, ''));
   if (isNaN(number)) return 0;
   return Math.round(number * 100);
 }
@@ -1460,8 +1461,40 @@ function formDelete() {
 }
 
 // ---------- 旅行表單 ----------
+// 可以選的貨幣，第一個是預設值
+var CURRENCIES = [
+  { value: 'USD', label: 'USD 美金' },
+  { value: 'TWD', label: 'TWD 新台幣' },
+  { value: 'JPY', label: 'JPY 日圓' },
+  { value: 'KRW', label: 'KRW 韓元' },
+  { value: 'CNY', label: 'CNY 人民幣' },
+  { value: 'HKD', label: 'HKD 港幣' },
+  { value: 'EUR', label: 'EUR 歐元' },
+  { value: 'GBP', label: 'GBP 英鎊' },
+  { value: 'CAD', label: 'CAD 加幣' },
+  { value: 'AUD', label: 'AUD 澳幣' },
+  { value: 'MXN', label: 'MXN 墨西哥披索' },
+  { value: 'THB', label: 'THB 泰銖' },
+  { value: 'SGD', label: 'SGD 新加坡幣' }
+];
+
 function openTripForm(trip) {
-  var values = trip || { currency: 'TWD', members: '我', start: todayString(), end: todayString() };
+  var values;
+  if (trip) {
+    values = Object.assign({}, trip);
+    if (!values.currency) values.currency = 'USD';
+  } else {
+    values = { currency: 'USD', members: '我', start: todayString(), end: todayString() };
+  }
+
+  // 如果旅行原本的貨幣不在清單裡，也把它加進選項，才不會被改掉
+  var currencyOptions = CURRENCIES.slice();
+  var found = false;
+  for (var i = 0; i < currencyOptions.length; i++) {
+    if (currencyOptions[i].value === values.currency) found = true;
+  }
+  if (!found) currencyOptions.push({ value: values.currency, label: values.currency });
+
   openForm({
     title: trip ? '編輯旅行' : '新增旅行',
     values: values,
@@ -1470,7 +1503,7 @@ function openTripForm(trip) {
       { key: 'start', label: '開始日期', type: 'date', required: true },
       { key: 'end', label: '結束日期', type: 'date', required: true },
       { key: 'members', label: '成員', type: 'text', help: '用逗號分開，例如：小明, 小華, 阿美' },
-      { key: 'currency', label: '貨幣', type: 'text', help: '例如：TWD、JPY、USD' }
+      { key: 'currency', label: '貨幣', type: 'select', options: currencyOptions }
     ],
     onSave: function (v) {
       if (v.end < v.start) return '結束日期不能早於開始日期';
@@ -1565,7 +1598,7 @@ function openExpenseForm(id) {
 
   var values;
   if (expense) {
-    values = Object.assign({}, expense, { sharedBy: splitNames(expense.sharedBy) });
+    values = Object.assign({}, expense, { sharedBy: splitNames(expense.sharedBy), amount: toCents(expense.amount) / 100 });
   } else {
     values = { date: todayString(), category: '餐飲', payer: members[0] || '', sharedBy: members };
   }
