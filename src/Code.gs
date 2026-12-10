@@ -16,7 +16,7 @@ var TABLES = {
   },
   expenses: {
     sheet: '費用',
-    fields: ['id', 'tripId', 'date', 'title', 'category', 'amount', 'payer', 'sharedBy']
+    fields: ['id', 'tripId', 'date', 'title', 'category', 'amount', 'payer', 'sharedBy', 'received']
   },
   packing: {
     sheet: '行李',

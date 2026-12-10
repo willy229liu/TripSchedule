@@ -209,6 +209,10 @@
     .settle-item:last-of-type { border-bottom: none; }
     .settle-item .who { font-size: 16px; font-weight: 700; }
     .settle-item .money { font-size: 28px; font-weight: 800; color: #9ae6b4; }
+    .status { display: inline-block; font-size: 12px; padding: 1px 8px; border-radius: 10px; margin-top: 4px; }
+    .status.done { background: #d1fae5; color: #047857; }
+    .status.part { background: #fef3c7; color: #b45309; }
+    .status.todo { background: #fee2e2; color: #b91c1c; }
     .settle-card .note { font-size: 12px; color: #bfdbfe; margin-top: 8px; padding-top: 8px; border-top: 1px solid rgba(255, 255, 255, 0.15); }
     .plus { color: #047857; }
     .minus { color: #b91c1c; }
@@ -1106,38 +1110,91 @@ function toCents(text) {
   return Math.round(number * 100);
 }
 
-// 算出每個人付了多少、應該分攤多少（單位：分）
+// 把一筆費用拆成每個人應該分攤多少（單位：分）
+// 回傳 { cents, payer, portions: [{ name, cents }], owed, received }
+// owed：其他人應該付給付款人的總額；received：付款人已經收回多少
+function splitExpense(expense, names) {
+  var cents = toCents(expense.amount);
+  var sharedBy = splitNames(expense.sharedBy);
+  if (sharedBy.length === 0) sharedBy = names.slice();
+
+  var portions = [];
+  if (sharedBy.length > 0) {
+    var each = Math.floor(cents / sharedBy.length);
+    var remainder = cents - each * sharedBy.length;
+    for (var i = 0; i < sharedBy.length; i++) {
+      var extra = i < remainder ? 1 : 0;
+      portions.push({ name: sharedBy[i], cents: each + extra });
+    }
+  }
+
+  var owed = 0;
+  for (var j = 0; j < portions.length; j++) {
+    if (portions[j].name !== expense.payer) owed = owed + portions[j].cents;
+  }
+  if (!expense.payer) owed = 0;
+
+  var received = toCents(expense.received);
+  if (received > owed) received = owed;
+  if (received < 0) received = 0;
+
+  return { cents: cents, payer: expense.payer, portions: portions, owed: owed, received: received };
+}
+
+// 算出每個人付了多少、應該分攤多少、已經還了或收回多少（單位：分）
+// paid：實際代墊；share：應付總額；sent：已經還給別人的；got：已經從別人那裡收回的
 function calcPeople() {
   var trip = currentTrip();
   var names = splitNames(trip.members);
   var people = {};
+
+  function person(name) {
+    if (!people[name]) people[name] = { paid: 0, share: 0, sent: 0, got: 0 };
+    return people[name];
+  }
+
   for (var i = 0; i < names.length; i++) {
-    people[names[i]] = { paid: 0, share: 0 };
+    person(names[i]);
   }
 
   for (var j = 0; j < state.expenses.length; j++) {
-    var expense = state.expenses[j];
-    var cents = toCents(expense.amount);
-    var payer = expense.payer;
-    var sharedBy = splitNames(expense.sharedBy);
-    if (sharedBy.length === 0) sharedBy = names.slice();
-
-    if (payer) {
-      if (!people[payer]) people[payer] = { paid: 0, share: 0 };
-      people[payer].paid = people[payer].paid + cents;
+    var info = splitExpense(state.expenses[j], names);
+    if (info.payer) person(info.payer).paid += info.cents;
+    for (var k = 0; k < info.portions.length; k++) {
+      person(info.portions[k].name).share += info.portions[k].cents;
     }
-    if (sharedBy.length > 0) {
-      var each = Math.floor(cents / sharedBy.length);
-      var remainder = cents - each * sharedBy.length;
-      for (var k = 0; k < sharedBy.length; k++) {
-        var name = sharedBy[k];
-        if (!people[name]) people[name] = { paid: 0, share: 0 };
-        var extra = k < remainder ? 1 : 0;
-        people[name].share = people[name].share + each + extra;
+
+    // 已收金額：按照每個人應付的比例，算成是誰還的
+    if (info.received > 0) {
+      var debtors = [];
+      for (var d = 0; d < info.portions.length; d++) {
+        if (info.portions[d].name !== info.payer) debtors.push(info.portions[d]);
+      }
+      var given = 0;
+      var parts = [];
+      for (var e = 0; e < debtors.length; e++) {
+        var part = Math.floor(info.received * debtors[e].cents / info.owed);
+        parts.push(part);
+        given = given + part;
+      }
+      // 除不盡的幾分錢，從第一個人開始一人加 1 分
+      var left = info.received - given;
+      for (var f = 0; f < debtors.length && left > 0; f++) {
+        parts[f] = parts[f] + 1;
+        left = left - 1;
+      }
+      for (var g = 0; g < debtors.length; g++) {
+        person(debtors[g].name).sent += parts[g];
+        person(info.payer).got += parts[g];
       }
     }
   }
   return people;
+}
+
+// 還要多少才打平：正數表示別人還欠他，負數表示他還欠別人
+function balanceOf(p) {
+  return p.paid - p.share + p.sent - p.got;
 }
 
 // 算出最少次數的還錢方式
@@ -1145,7 +1202,7 @@ function calcSettlement(people) {
   var debtors = [];
   var creditors = [];
   for (var name in people) {
-    var balance = people[name].paid - people[name].share;
+    var balance = balanceOf(people[name]);
     if (balance < 0) debtors.push({ name: name, amount: -balance });
     if (balance > 0) creditors.push({ name: name, amount: balance });
   }
@@ -1184,6 +1241,7 @@ function renderCosts() {
   }
   var people = calcPeople();
   var names = Object.keys(people);
+  var memberNames = splitNames(trip.members);
 
   // 旅伴
   var html = '<div class="box"><div class="row" style="justify-content:space-between;margin-bottom:8px">';
@@ -1210,10 +1268,12 @@ function renderCosts() {
     html += '<div class="money-card-grid">';
     for (var p = 0; p < names.length; p++) {
       var person = people[names[p]];
-      var balance = person.paid - person.share;
+      var balance = balanceOf(person);
       html += '<div class="money-card"><div class="label">' + avatarHtml(names[p], p) + esc(names[p]) + ' 的應付總額</div>';
       html += '<div class="big">' + formatMoney(person.share) + '</div>';
       html += '<div class="small">實際代墊 ' + formatMoney(person.paid) + '</div>';
+      if (person.sent > 0) html += '<div class="small">已還給別人 ' + formatMoney(person.sent) + '</div>';
+      if (person.got > 0) html += '<div class="small">已收回 ' + formatMoney(person.got) + '</div>';
       if (balance > 0) {
         html += '<div class="small plus">多付了 ' + formatMoney(balance) + '</div>';
       } else if (balance < 0) {
@@ -1229,6 +1289,12 @@ function renderCosts() {
   // 結算：誰要轉給誰多少錢
   if (total > 0) {
     var settlement = calcSettlement(people);
+    // 算出還有幾筆支出沒收齊
+    var unsettled = 0;
+    for (var u = 0; u < state.expenses.length; u++) {
+      var check = splitExpense(state.expenses[u], memberNames);
+      if (check.received < check.owed) unsettled++;
+    }
     html += '<div class="settle-card"><div class="title">結算</div>';
     if (settlement.length === 0) {
       html += '<div class="settle-item"><div class="who">大家都打平了，不用轉帳</div></div>';
@@ -1237,7 +1303,13 @@ function renderCosts() {
       html += '<div class="settle-item"><div class="who">' + esc(settlement[s].from) + ' 應轉給 ' + esc(settlement[s].to) + '</div>';
       html += '<div class="money">' + formatMoney(settlement[s].amount) + '</div></div>';
     }
-    html += '<div class="note">已經把大家互相代墊的錢抵銷，用最少的轉帳次數算好。</div></div>';
+    html += '<div class="note">';
+    if (unsettled > 0) {
+      html += '<b>' + unsettled + ' 筆支出尚未結清</b>。';
+    } else {
+      html += '<b>所有支出都已結清</b>。';
+    }
+    html += '已經扣掉「已收金額」，並把大家互相代墊的錢抵銷，用最少的轉帳次數算好。收到錢後，點開那筆支出填寫「已收金額」，這裡就會更新。</div></div>';
 
     // 支出分類
     html += '<div class="box"><h3>支出分類</h3>';
@@ -1267,7 +1339,18 @@ function renderCosts() {
     var expense = sorted[e];
     html += '<div class="expense" onclick="openExpenseForm(\'' + esc(expense.id) + '\')">';
     html += '<div class="info"><div><b>' + esc(expense.title) + '</b> <span class="tag">' + esc(expense.category) + '</span></div>';
-    html += '<div class="muted">' + esc(expense.date) + ' · ' + esc(expense.payer) + ' 付款 · ' + esc(expense.sharedBy || '全部人') + ' 分攤</div></div>';
+    html += '<div class="muted">' + esc(expense.date) + ' · ' + esc(expense.payer) + ' 付款 · ' + esc(expense.sharedBy || '全部人') + ' 分攤</div>';
+    var info = splitExpense(expense, memberNames);
+    if (info.owed > 0) {
+      if (info.received >= info.owed) {
+        html += '<span class="status done">已結清</span>';
+      } else if (info.received > 0) {
+        html += '<span class="status part">已收 ' + formatMoney(info.received) + ' / ' + formatMoney(info.owed) + '</span>';
+      } else {
+        html += '<span class="status todo">未收 ' + formatMoney(info.owed) + '</span>';
+      }
+    }
+    html += '</div>';
     html += '<div class="amount">' + formatMoney(toCents(expense.amount)) + '</div></div>';
   }
   html += '</div>';
@@ -1597,8 +1680,14 @@ function openExpenseForm(id) {
   }
 
   var values;
+  var receivedHelp = '付款人已經從其他人那裡收回多少錢。還沒收到就留空。';
   if (expense) {
-    values = Object.assign({}, expense, { sharedBy: splitNames(expense.sharedBy), amount: toCents(expense.amount) / 100 });
+    var info = splitExpense(expense, members);
+    var receivedValue = info.received > 0 ? info.received / 100 : '';
+    values = Object.assign({}, expense, { sharedBy: splitNames(expense.sharedBy), amount: toCents(expense.amount) / 100, received: receivedValue });
+    if (info.owed > 0) {
+      receivedHelp = '其他人應付給 ' + expense.payer + ' 共 ' + formatMoney(info.owed) + '。全部收到就填這個數字，還沒收到就留空。';
+    }
   } else {
     values = { date: todayString(), category: '餐飲', payer: members[0] || '', sharedBy: members };
   }
@@ -1612,11 +1701,16 @@ function openExpenseForm(id) {
       { key: 'date', label: '日期', type: 'date' },
       { key: 'category', label: '分類', type: 'select', options: categoryOptions },
       { key: 'payer', label: '誰付款', type: 'select', options: payerOptions },
-      { key: 'sharedBy', label: '誰分攤', type: 'checks', options: members }
+      { key: 'sharedBy', label: '誰分攤', type: 'checks', options: members },
+      { key: 'received', label: '已收金額', type: 'number', help: receivedHelp }
     ],
     onSave: function (v) {
       var amount = parseFloat(v.amount);
       if (isNaN(amount) || amount <= 0) return '金額要大於 0';
+      var received = parseFloat(v.received);
+      if (isNaN(received)) received = '';
+      if (received !== '' && received < 0) return '已收金額不能是負數';
+      if (received !== '' && received > amount) return '已收金額不能大於金額';
       var item = {
         id: expense ? expense.id : '',
         tripId: state.tripId,
@@ -1625,7 +1719,8 @@ function openExpenseForm(id) {
         category: v.category,
         amount: amount,
         payer: v.payer,
-        sharedBy: v.sharedBy.join(', ')
+        sharedBy: v.sharedBy.join(', '),
+        received: received
       };
       call('saveItem', ['expenses', item], setData);
     },

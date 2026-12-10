@@ -8,7 +8,7 @@
   var FORMATS = {
     '旅行': ['text', 'text', 'date', 'date', 'text', 'text'],
     '地點': ['text', 'text', 'text', 'text', 'coord', 'coord', 'text', 'date', 'int', 'time', 'text'],
-    '費用': ['text', 'text', 'date', 'text', 'text', 'money', 'text', 'text'],
+    '費用': ['text', 'text', 'date', 'text', 'text', 'money', 'text', 'text', 'money'],
     '行李': ['text', 'text', 'text', 'text', 'text', 'check']
   };
 
@@ -33,7 +33,7 @@
         ['p5', tripId, '築地場外市場', '東京都中央區築地4', 35.665498, 139.770622, '餐廳', '', 0, '', '早餐']
       ],
       '費用': [
-        ['e1', tripId, day(3), '晚餐 拉麵', '餐飲', 4500, '小明', '小明, 小華, 阿美'],
+        ['e1', tripId, day(3), '晚餐 拉麵', '餐飲', 4500, '小明', '小明, 小華, 阿美', 3000],
         ['e2', tripId, day(3), '晴空塔門票', '門票', 9000, '小華', '小明, 小華, 阿美'],
         ['e3', tripId, day(4), '計程車', '交通', 2400, '阿美', '小華, 阿美']
       ],
