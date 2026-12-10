@@ -1572,6 +1572,7 @@ function renderCosts() {
     html += '<div class="note">';
     if (unsettled > 0) {
       html += '<b>' + unsettled + ' 筆支出尚未結清</b>。';
+      html += '<button class="btn small" style="margin:0 6px" onclick="settleAll()">✓ 全部已結清</button>';
     } else {
       html += '<b>所有支出都已結清</b>。';
     }
@@ -2502,6 +2503,26 @@ function setupCostFields() {
   }
   amount.addEventListener('input', update);
   update();
+}
+
+// ---------- 全部已結清 ----------
+// 每一筆還沒結清的費用，都把「已收金額」設成其他人應付的全部金額
+function settleAll() {
+  var members = splitNames(currentTrip().members);
+  var items = [];
+  for (var i = 0; i < state.expenses.length; i++) {
+    var expense = state.expenses[i];
+    var info = splitExpense(expense, members);
+    if (info.received < info.owed) {
+      items.push(Object.assign({}, expense, { received: info.owed / 100 }));
+    }
+  }
+  if (items.length === 0) return;
+  if (!confirm('把 ' + items.length + ' 筆還沒結清的費用都標成「已結清」嗎？')) return;
+  call('updateItems', ['expenses', items, state.tripId], function (data) {
+    setData(data);
+    toast('已把 ' + items.length + ' 筆費用標成已結清');
+  });
 }
 
 // ---------- 費用表單 ----------

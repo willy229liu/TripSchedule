@@ -327,6 +327,21 @@ function deleteLinkedPlaces(row) {
   }
 }
 
+// 一次修改很多筆已經存在的資料（例如全部已結清）
+function updateItems(tableName, items, tripId) {
+  return withLock(function () {
+    var sheet = getSheet(tableName);
+    var fields = TABLES[tableName].fields;
+    for (var i = 0; i < items.length; i++) {
+      var row = findRow(tableName, items[i].id);
+      if (row !== -1) {
+        sheet.getRange(row, 1, 1, fields.length).setValues([toRow(tableName, items[i])]);
+      }
+    }
+    return getData(tripId);
+  });
+}
+
 // 行程的費用：有金額就新增或更新，金額清空就刪掉。cost 沒給就不動
 // placeLink 是地點的 ID，或一整組（住宿／交通）的連結 ID
 function saveCost(cost, placeLink) {

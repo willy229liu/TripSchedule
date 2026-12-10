@@ -335,7 +335,7 @@
       withSuccessHandler: function (f) { return makeRunner(f, onFailure); },
       withFailureHandler: function (f) { return makeRunner(onSuccess, f); }
     };
-    var names = ['getData', 'getStartData', 'saveItem', 'saveItems', 'syncCalendar', 'joinCalendar', 'replaceGroup', 'deleteItem', 'savePlaceOrder', 'addPackingTemplate', 'searchPlaces'];
+    var names = ['getData', 'getStartData', 'saveItem', 'saveItems', 'updateItems', 'syncCalendar', 'joinCalendar', 'replaceGroup', 'deleteItem', 'savePlaceOrder', 'addPackingTemplate', 'searchPlaces'];
     names.forEach(function (name) {
       runner[name] = function () {
         var args = JSON.parse(JSON.stringify(Array.prototype.slice.call(arguments)));
