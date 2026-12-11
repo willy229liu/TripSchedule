@@ -8,7 +8,7 @@
 
 想在自己的 Google 帳號上架一個，看下面的「[安裝](#安裝在你自己的-google-帳號上架一個)」。
 
-> **English:** A trip planner web app (itinerary, map, shared costs, packing list, Google Calendar sync) that runs free on Google Sheets + Apps Script. The interface has a Chinese/English switch (add `?lang=en` to the URL). To set up your own copy: create a blank Google Sheet → Extensions → Apps Script → paste `src/Code.gs`, add an HTML file named `Index` with `src/Index.html`, show and replace `appsscript.json` with `src/appsscript.json` (required for calendar sync) → Deploy → New deployment → Web app. The four data tabs are created automatically the first time you open the app. Or use [clasp](https://github.com/google/clasp): see “方式 B” below for the commands.
+> **English:** A trip planner web app (itinerary, map, shared costs, packing list, Google Calendar sync) that runs free on Google Sheets + Apps Script. The interface has a Chinese/English switch (add `?lang=en` to the URL). Easiest setup: [make a copy of the template](https://docs.google.com/spreadsheets/d/1EXebn2kEtEhgZFPK8uF8Nr2z7Ea5MFFmhA9AyH-et3k/copy) (the code comes with it), then in your copy open Extensions → Apps Script → Deploy → New deployment → Web app (Execute as: Me). Or set it up by hand: create a blank Google Sheet → Extensions → Apps Script → paste `src/Code.gs`, add an HTML file named `Index` with `src/Index.html`, show and replace `appsscript.json` with `src/appsscript.json` (required for calendar sync) → Deploy → New deployment → Web app. The four data tabs are created automatically the first time you open the app. Or use [clasp](https://github.com/google/clasp): see “方式 B” below for the commands.
 
 ## 功能
 
@@ -56,12 +56,21 @@ dev/build-preview.py     產生本地預覽頁面
 
 每個人裝的都是自己的一份：資料存在你自己的 Google 試算表，網站跑在你自己的 Apps Script 上，跟別人的完全分開。不用付錢，也不用任何 API key。
 
-有兩種方式，選一種就好：
+有三種方式，選一種就好：
 
 | 方式 | 適合 | 需要 |
 |---|---|---|
-| A. 在網頁上複製貼上 | 不想裝任何東西 | 只要瀏覽器 |
+| **最簡單：從範本建立副本** | 大部分人 | 只要瀏覽器，不用複製程式碼 |
+| A. 在網頁上複製貼上 | 想自己看過每個檔案 | 只要瀏覽器 |
 | B. 用 clasp 指令 | 會用終端機，之後想方便更新程式 | Node.js、git |
+
+### 最簡單：從範本建立副本
+
+1. 打開 **[建立範本的副本](https://docs.google.com/spreadsheets/d/1EXebn2kEtEhgZFPK8uF8Nr2z7Ea5MFFmhA9AyH-et3k/copy)**，按「建立副本」。你的 Google 雲端硬碟會多一份試算表，程式已經裝在裡面
+2. 在你的副本裡，點選單 **擴充功能 → Apps Script**
+3. 接著做下面的「[發佈成網頁 app](#發佈成網頁-app)」
+
+範本裡沒有任何旅行資料。複製之後，那份試算表和程式都是你自己的，跟範本和其他人沒有關係。範本的程式是 GitHub 上某個時間點的版本，想用最新版，可以照方式 A 把 `src/` 的檔案重新貼一次。
 
 ### 方式 A：在網頁上複製貼上
 

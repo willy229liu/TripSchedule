@@ -2,3 +2,4 @@ dev/preview.html
 .DS_Store
 .clasp.json
 .claude/
+.clasp-template.json
