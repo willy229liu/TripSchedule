@@ -286,8 +286,30 @@
       return {
         get: function (key) { return window.fakeCache[key] || null; },
         put: function (key, value) { window.fakeCache[key] = value; },
+        getAll: function (keys) {
+          var found = {};
+          for (var i = 0; i < keys.length; i++) {
+            if (window.fakeCache[keys[i]] !== undefined) found[keys[i]] = window.fakeCache[keys[i]];
+          }
+          return found;
+        },
+        putAll: function (values) {
+          for (var key in values) window.fakeCache[key] = values[key];
+        },
         remove: function (key) { delete window.fakeCache[key]; }
       };
+    }
+  };
+
+  // 本地預覽沒有 Google 翻譯：每一行前面加「EN:」假裝翻好了
+  window.LanguageApp = {
+    translate: function (text) {
+      var lines = String(text).split('\n');
+      var result = [];
+      for (var i = 0; i < lines.length; i++) {
+        result.push('EN: ' + lines[i]);
+      }
+      return result.join('\n');
     }
   };
 
@@ -335,7 +357,7 @@
       withSuccessHandler: function (f) { return makeRunner(f, onFailure); },
       withFailureHandler: function (f) { return makeRunner(onSuccess, f); }
     };
-    var names = ['getData', 'getStartData', 'saveItem', 'saveItems', 'updateItems', 'syncCalendar', 'joinCalendar', 'replaceGroup', 'deleteItem', 'savePlaceOrder', 'addPackingTemplate', 'searchPlaces'];
+    var names = ['getData', 'getStartData', 'saveItem', 'saveItems', 'updateItems', 'syncCalendar', 'joinCalendar', 'replaceGroup', 'deleteItem', 'savePlaceOrder', 'addPackingTemplate', 'searchPlaces', 'translateTexts'];
     names.forEach(function (name) {
       runner[name] = function () {
         var args = JSON.parse(JSON.stringify(Array.prototype.slice.call(arguments)));

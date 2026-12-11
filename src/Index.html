@@ -409,39 +409,40 @@
 </head>
 <body>
   <header>
-    <span class="logo">旅行規劃</span>
+    <span class="logo" data-t>旅行規劃</span>
     <select id="trip-select"></select>
     <span id="trip-dates"></span>
-    <button class="icon-btn" id="btn-edit-trip" title="編輯旅行">編輯</button>
-    <button class="icon-btn" id="btn-calendar" title="同步到 Google 日曆">📅 日曆</button>
-    <button class="icon-btn" id="btn-new-trip" title="新增旅行">＋ 旅行</button>
+    <button class="icon-btn" id="btn-edit-trip" title="編輯旅行" data-t data-tt>編輯</button>
+    <button class="icon-btn" id="btn-calendar" title="同步到 Google 日曆" data-t data-tt>📅 日曆</button>
+    <button class="icon-btn" id="btn-new-trip" title="新增旅行" data-t data-tt>＋ 旅行</button>
+    <button class="icon-btn" id="btn-lang" title="English / 中文">EN</button>
     <span id="busy"><span class="mini-spinner"></span><span id="busy-text">儲存中…</span></span>
   </header>
 
   <main>
     <section id="panel">
       <nav class="tabs">
-        <button data-tab="plan" class="active">行程</button>
-        <button data-tab="map" class="map-tab">地圖</button>
-        <button data-tab="cost">費用</button>
-        <button data-tab="pack">行李</button>
+        <button data-tab="plan" class="active" data-t>行程</button>
+        <button data-tab="map" class="map-tab" data-t>地圖</button>
+        <button data-tab="cost" data-t>費用</button>
+        <button data-tab="pack" data-t>行李</button>
       </nav>
 
       <div class="tab-page active" id="tab-plan">
         <div class="box">
           <div class="row">
-            <input type="text" id="search-input" class="grow" placeholder="搜尋地點，例如：淺草寺">
-            <button class="btn primary" id="btn-search">搜尋</button>
+            <input type="text" id="search-input" class="grow" placeholder="搜尋地點，例如：淺草寺" data-tp>
+            <button class="btn primary" id="btn-search" data-t>搜尋</button>
           </div>
           <div class="muted add-target" id="add-target"></div>
           <div class="search-results" id="search-results"></div>
           <div class="row" style="margin-top:6px;gap:6px;flex-wrap:wrap">
-            <button class="btn small" id="btn-manual-place">＋ 手動新增地點</button>
-            <button class="btn small" id="btn-add-transport">＋ 交通（起點→終點）</button>
-            <button class="btn small" id="btn-add-hotel">＋ 住宿（多晚）</button>
+            <button class="btn small" id="btn-manual-place" data-t>＋ 手動新增地點</button>
+            <button class="btn small" id="btn-add-transport" data-t>＋ 交通（起點→終點）</button>
+            <button class="btn small" id="btn-add-hotel" data-t>＋ 住宿（多晚）</button>
           </div>
         </div>
-        <div id="plan-days"><div class="loading-box"><div class="big-spinner"></div>正在載入行程…</div></div>
+        <div id="plan-days"><div class="loading-box"><div class="big-spinner"></div><span data-t>正在載入行程…</span></div></div>
       </div>
 
       <div class="tab-page" id="tab-cost"></div>
@@ -455,6 +456,7 @@
   <div id="loading-bar"></div>
   <div id="toast"></div>
   <script id="start-data" type="application/json"><?!= startData ?></script>
+  <script id="url-lang" type="text/plain"><?= lang ?></script>
   <div id="sync-status"><span class="spinner"></span><span id="sync-status-text"></span></div>
 
 <script>
@@ -474,13 +476,417 @@ var state = {
   weatherCache: {}, // 查過的天氣，key 是「地點座標 + 日期範圍」
   busyCount: 0,
   byTrip: {},       // 每個旅行的資料（切換旅行時馬上顯示用）
-  pendingFit: null
+  pendingFit: null,
+  translations: {} // 英文版：中文內容 → 英文
 };
 
 var DAY_COLORS = ['#e11d48', '#2563eb', '#16a34a', '#d97706', '#7c3aed', '#0891b2', '#db2777', '#65a30d', '#ea580c', '#4f46e5'];
 var PLACE_CATEGORIES = ['景點', '餐廳', '住宿', '交通', '購物', '其他'];
 var COST_CATEGORIES = ['交通', '住宿', '餐飲', '門票', '購物', '其他'];
 var WEEKDAYS = ['週日', '週一', '週二', '週三', '週四', '週五', '週六'];
+
+// ================== 中英切換 ==================
+// LANG：'zh' 中文，'en' 英文。網址加 ?lang=en 會直接打開英文版（分享給別人用）
+var LANG = 'zh';
+var EN_WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+var EN_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+// 介面文字的英文對照表。{n} 這種是會被換成數字或名字的地方
+var EN = {
+  // 頁面上方和分頁
+  '旅行規劃': 'Trip Planner',
+  '編輯': 'Edit',
+  '編輯旅行': 'Edit trip',
+  '📅 日曆': '📅 Calendar',
+  '同步到 Google 日曆': 'Sync to Google Calendar',
+  '＋ 旅行': '＋ Trip',
+  '新增旅行': 'New trip',
+  '行程': 'Plan',
+  '地圖': 'Map',
+  '費用': 'Costs',
+  '行李': 'Packing',
+  '搜尋地點，例如：淺草寺': 'Search a place, e.g. Golden Gate Bridge',
+  '搜尋': 'Search',
+  '＋ 手動新增地點': '＋ Add place by hand',
+  '＋ 交通（起點→終點）': '＋ Transport (from → to)',
+  '＋ 住宿（多晚）': '＋ Hotel (nights)',
+  '正在載入行程…': 'Loading the trip…',
+  '載入中…': 'Loading…',
+  '搜尋中…': 'Searching…',
+  '儲存中…': 'Saving…',
+  '出錯了：': 'Something went wrong: ',
+
+  // 日曆同步
+  '📅 正在同步到 Google 日曆…': '📅 Syncing to Google Calendar…',
+  '📅 幾秒後同步到 Google 日曆': '📅 Syncing to Google Calendar in a few seconds',
+  '📅 已自動同步到 Google 日曆': '📅 Synced to Google Calendar',
+  '日曆自動同步失敗：': 'Calendar sync failed: ',
+  '日曆同步失敗：': 'Calendar sync failed: ',
+  '📅 Google 日曆': '📅 Google Calendar',
+  '已經有「旅行：{name}」日曆。改了行程後，幾秒內會<b>自動同步</b>。': 'The calendar “旅行：{name}” already exists. When the plan changes, it <b>syncs automatically</b> within a few seconds.',
+  '還沒有日曆。按下面的按鈕，或直接輸入 Gmail 加入，就會建立「旅行：{name}」日曆。': 'There is no calendar yet. Press the button below, or enter a Gmail address to join, and the calendar “旅行：{name}” will be created.',
+  '🔄 現在同步一次': '🔄 Sync now',
+  '加入日曆': 'Join calendar',
+  '把我加進日曆': 'Add me to the calendar',
+  '輸入你的 Gmail，按「加入日曆」。你的 Google 日曆就會出現這個旅行的行程（只能看，不能改）。Google 也會寄一封通知信給你。': 'Enter your Gmail address and press “Join calendar”. This trip will show up in your Google Calendar (view only). Google will also send you an email.',
+  '已加入日曆': 'Added to the calendar',
+  '已把 <b>{email}</b> 加進「{calendar}」。': 'Added <b>{email}</b> to “{calendar}”.',
+  '如果你的 Google 日曆還沒出現它，請<a target="_blank" href="{url}">點這裡加到我的日曆</a>（要用 {email} 登入 Google）。': 'If it does not show up in your Google Calendar yet, <a target="_blank" href="{url}">click here to add it</a> (sign in to Google as {email}).',
+  '📅 已把 {n} 個行程同步到「{calendar}」': '📅 Synced {n} items to “{calendar}”',
+
+  // 行程分頁
+  '還沒有旅行': 'No trips yet',
+  '還沒有旅行。': 'No trips yet.',
+  '建立第一個旅行': 'Create your first trip',
+  '未安排的地點': 'Not scheduled',
+  '未安排': 'Not scheduled',
+  '第 {n} 天': 'Day {n}',
+  '第 {n} 天（{date}）': 'Day {n} ({date})',
+  '新地點會加到：未安排（先點一下某天的標題，就會直接加到那天）': 'New places go to: Not scheduled (tap a day’s title first to add straight to that day)',
+  '新地點會加到：第 {n} 天（點日期標題可以切換）': 'New places go to: Day {n} (tap a day’s title to change)',
+  '{place} 的天氣': 'Weather at {place}',
+  'Google 路線': 'Google route',
+  '搜尋到的地點會先放在這裡': 'Places you search for go here first',
+  '把地點拖到這裡': 'Drag places here',
+  '🛏 今晚住宿': '🛏 Tonight’s hotel',
+  '候補行程（沒填時間，有空再去）': 'Optional stops (no time set, go if there is time)',
+  '候': '?',
+  '最早入住 {time}': 'Check-in from {time}',
+  '請先建立一個旅行': 'Please create a trip first',
+  '請先建立一個旅行。': 'Please create a trip first.',
+  '找不到結果，試試換個關鍵字，或用「手動新增地點」。': 'No results. Try other words, or use “Add place by hand”.',
+  '加入': 'Add',
+  '已加入「{name}」': 'Added “{name}”',
+  '第 {n} 天 · 候補行程': 'Day {n} · optional stop',
+  '第 {n} 天 · 第 {stop} 站': 'Day {n} · stop {stop}',
+  '在 Google Maps 開啟': 'Open in Google Maps',
+  '這個地點沒有座標，地圖上看不到': 'This place has no location, so it is not on the map',
+
+  // 分類（存在試算表裡的還是中文，只有顯示時換成英文）
+  '景點': 'Sight',
+  '餐廳': 'Restaurant',
+  '餐飲': 'Food',
+  '住宿': 'Hotel',
+  '交通': 'Transport',
+  '購物': 'Shopping',
+  '門票': 'Tickets',
+  '其他': 'Other',
+  '備用': 'Backup',
+
+  // 費用分頁
+  '旅伴（{n} 人）': 'Travelers ({n})',
+  '編輯旅伴': 'Edit travelers',
+  '還沒有旅伴，按「編輯旅伴」加入。': 'No travelers yet. Press “Edit travelers” to add them.',
+  '＋ 新增支出': '＋ Add expense',
+  '旅程總支出': 'Total spent',
+  '{n} 筆支出': '{n} expenses',
+  '{name} 的應付總額': '{name}’s share',
+  '實際代墊 {money}': 'Paid {money}',
+  '已還給別人 {money}': 'Paid back {money}',
+  '已收回 {money}': 'Got back {money}',
+  '多付了 {money}': 'Paid {money} too much',
+  '還要補 {money}': 'Still owes {money}',
+  '剛好打平': 'All even',
+  '結算': 'Settle up',
+  '大家都打平了，不用轉帳': 'Everyone is even. No transfers needed.',
+  '{from} 應轉給 {to}': '{from} pays {to}',
+  '{n} 筆支出尚未結清': '{n} expenses not settled yet',
+  '。': '. ',
+  '✓ 全部已結清': '✓ Mark all settled',
+  '所有支出都已結清': 'All expenses are settled',
+  '已經扣掉「已收金額」，並把大家互相代墊的錢抵銷，用最少的轉帳次數算好。收到錢後，點開那筆支出填寫「已收金額」，這裡就會更新。': 'Money already received is taken out, and what people paid for each other is netted out, so this uses the fewest transfers. When you get paid, open that expense and fill in “Received”.',
+  '支出分類': 'By category',
+  '全部費用': 'All expenses',
+  '還沒有費用。': 'No expenses yet.',
+  '{payer} 付款': 'paid by {payer}',
+  '{people} 分攤': 'split by {people}',
+  '全部人': 'everyone',
+  '已結清': 'Settled',
+  '已收 {got} / {owed}': 'Received {got} / {owed}',
+  '未收 {money}': 'Owed {money}',
+  '把 {n} 筆還沒結清的費用都標成「已結清」嗎？': 'Mark {n} unsettled expenses as settled?',
+  '已把 {n} 筆費用標成已結清': 'Marked {n} expenses as settled',
+
+  // 行李分頁
+  '負責人（可不填）': 'Who brings it (optional)',
+  '物品，例如：防曬乳': 'Item, e.g. sunscreen',
+  '分類': 'Category',
+  '已準備 {done} / {total}': 'Packed {done} / {total}',
+  '載入常用清單': 'Load common list',
+  '清單是空的。可以自己加，或按「載入常用清單」。': 'The list is empty. Add items, or press “Load common list”.',
+  '刪除': 'Delete',
+  '請輸入物品名稱': 'Please enter an item',
+  '已加入常用清單': 'Added the common list',
+
+  // 表單
+  '好': 'OK',
+  '取消': 'Cancel',
+  '儲存': 'Save',
+  '請填寫「{label}」': 'Please fill in “{label}”',
+  '確定要刪除嗎？刪除後不能復原。': 'Delete this? It cannot be undone.',
+  '確定要刪除嗎？': 'Delete this?',
+  '確定嗎？': 'Are you sure?',
+  '✓ 已選：': '✓ Picked: ',
+  '找不到結果。可以直接用這個名稱儲存，只是地圖上不會顯示。': 'No results. You can still save this name, but it will not be on the map.',
+  '選這個': 'Pick',
+
+  // 旅行表單
+  '旅行名稱': 'Trip name',
+  '開始日期': 'Start date',
+  '結束日期': 'End date',
+  '成員': 'Travelers',
+  '用逗號分開，例如：小明, 小華, 阿美': 'Separate with commas, e.g. Amy, Ben, Chris',
+  '貨幣': 'Currency',
+  '時區': 'Time zone',
+  '行程的時間都是當地時間。同步到 Google 日曆時，會依每個地點的位置自動找出當地時區；這裡的時區只給沒有位置的地點用。': 'All times are local times. When syncing to Google Calendar, each place’s time zone is found from its location; this time zone is only for places without a location.',
+  '結束日期不能早於開始日期': 'The end date cannot be before the start date',
+
+  // 地點表單
+  '編輯地點': 'Edit place',
+  '新增地點': 'New place',
+  '名稱': 'Name',
+  '哪一天': 'Day',
+  '開始時間': 'Start time',
+  '不填時間的話，會放在當天最後面的「候補行程」': 'Without a time, it goes to “Optional stops” at the end of the day',
+  '結束時間': 'End time',
+  '可以不填。不填的話，同步到 Google 日曆時當作 1 小時': 'Optional. If empty, it is 1 hour long in Google Calendar',
+  '地址': 'Address',
+  '備註': 'Notes',
+  '要先填開始時間，才能填結束時間': 'Fill in the start time before the end time',
+  '結束時間要比開始時間晚': 'The end time must be after the start time',
+  '🔗 這站屬於一組{kind}（共 {n} 站），刪除時會整組一起刪除。': '🔗 This stop is part of a {kind} group ({n} stops). Deleting it deletes the whole group.',
+  '✏️ 編輯整組{kind}': '✏️ Edit the whole {kind} group',
+  '下面只改這一站（例如這天的時間或備註）。': 'The form below changes only this stop (for example this day’s time or notes).',
+  '這站屬於一組（共 {n} 站），會整組一起刪除。': 'This stop is part of a group ({n} stops). The whole group will be deleted. ',
+
+  // 住宿表單
+  '編輯住宿（整組）': 'Edit hotel (whole group)',
+  '新增住宿': 'New hotel',
+  '飯店': 'Hotel',
+  '例如：Motel 6 San Diego Airport': 'e.g. Motel 6 San Diego Airport',
+  '入住日期': 'Check-in date',
+  '入住時間': 'Check-in time',
+  '退房日期': 'Check-out date',
+  '住幾晚就會在那幾天都顯示，退房那天顯示在第一站': 'It shows on every night you stay. On check-out day it is the first stop.',
+  '退房時間': 'Check-out time',
+  '例如：訂房代號': 'e.g. booking number',
+  '退房日期不能早於入住日期': 'Check-out cannot be before check-in',
+  '這個旅行沒有日期': 'This trip has no dates',
+  '已加入住宿：{name}（{n} 晚）': 'Added hotel: {name} ({n} nights)',
+  '已更新住宿：{name}（{n} 晚）': 'Updated hotel: {name} ({n} nights)',
+  '會刪除這個住宿的全部 {n} 站。': 'This deletes all {n} stops of this hotel. ',
+
+  // 交通表單
+  '編輯交通（整組）': 'Edit transport (whole group)',
+  '新增交通': 'New transport',
+  '班次／名稱': 'Flight / name',
+  '例如：AA 2245 航班、新幹線 Hikari 503': 'e.g. AA 2245, Shinkansen Hikari 503',
+  '起點': 'From',
+  '例如：芝加哥 歐海爾機場': 'e.g. Chicago O’Hare Airport',
+  '出發日期': 'Departure date',
+  '出發時間': 'Departure time',
+  '終點': 'To',
+  '例如：聖地牙哥國際機場': 'e.g. San Diego International Airport',
+  '抵達日期': 'Arrival date',
+  '紅眼班機或過夜火車，抵達日期選隔天': 'For red-eye flights or night trains, pick the next day',
+  '抵達時間': 'Arrival time',
+  '例如：訂位代號': 'e.g. confirmation code',
+  '抵達日期不能早於出發日期': 'The arrival date cannot be before the departure date',
+  '抵達時間比出發時間早，如果是隔天抵達，請把抵達日期改成隔天': 'The arrival time is before the departure time. If it arrives the next day, change the arrival date.',
+  '起點和終點兩站會一起刪除。': 'Both the start and end stops will be deleted. ',
+  '已加入交通：{route}': 'Added transport: {route}',
+  '已更新交通：{route}': 'Updated transport: {route}',
+
+  // 費用欄位和費用表單
+  '💰 費用（{currency}）': '💰 Cost ({currency})',
+  '可以不填。填了會自動加到「費用」，跟這個行程連在一起': 'Optional. If filled in, it is added to “Costs” and linked to this stop',
+  '誰付款': 'Paid by',
+  '誰分攤': 'Split by',
+  '費用要大於 0': 'The cost must be more than 0',
+  '連在一起的費用「{title}」也會一起刪除。': 'The linked expense “{title}” will be deleted too. ',
+  '編輯費用': 'Edit expense',
+  '新增費用': 'New expense',
+  '📍 這筆費用跟行程「{name}」連在一起。刪除那個行程時，這筆費用也會一起刪除。': '📍 This expense is linked to “{name}”. If that stop is deleted, this expense is deleted too.',
+  '項目': 'Item',
+  '金額（{currency}）': 'Amount ({currency})',
+  '日期': 'Date',
+  '已收金額': 'Received',
+  '付款人已經從其他人那裡收回多少錢。還沒收到就留空。': 'How much the payer has got back from the others. Leave empty if nothing yet.',
+  '其他人應付給 {payer} 共 {money}。全部收到就填這個數字，還沒收到就留空。': 'The others owe {payer} {money} in total. Enter this number when all of it is paid, or leave empty.',
+  '金額要大於 0': 'The amount must be more than 0',
+  '已收金額不能是負數': 'Received cannot be negative',
+  '已收金額不能大於金額': 'Received cannot be more than the amount',
+
+  // 貨幣
+  'USD 美金': 'USD US dollar',
+  'TWD 新台幣': 'TWD Taiwan dollar',
+  'JPY 日圓': 'JPY Japanese yen',
+  'KRW 韓元': 'KRW Korean won',
+  'CNY 人民幣': 'CNY Chinese yuan',
+  'HKD 港幣': 'HKD Hong Kong dollar',
+  'EUR 歐元': 'EUR Euro',
+  'GBP 英鎊': 'GBP British pound',
+  'CAD 加幣': 'CAD Canadian dollar',
+  'AUD 澳幣': 'AUD Australian dollar',
+  'MXN 墨西哥披索': 'MXN Mexican peso',
+  'THB 泰銖': 'THB Thai baht',
+  'SGD 新加坡幣': 'SGD Singapore dollar',
+
+  // 時區
+  '美國西岸（洛杉磯、舊金山、西雅圖）': 'US Pacific (Los Angeles, San Francisco, Seattle)',
+  '美國山區（丹佛、鳳凰城以外）': 'US Mountain (Denver)',
+  '美國亞利桑那（鳳凰城）': 'US Arizona (Phoenix)',
+  '美國中部（芝加哥、德州）': 'US Central (Chicago, Texas)',
+  '美國東岸（紐約、波士頓、邁阿密）': 'US Eastern (New York, Boston, Miami)',
+  '夏威夷': 'Hawaii',
+  '阿拉斯加': 'Alaska',
+  '墨西哥中部（墨西哥城、巴亞爾塔港）': 'Central Mexico (Mexico City, Puerto Vallarta)',
+  '墨西哥坎昆': 'Cancún, Mexico',
+  '加拿大東部（多倫多）': 'Eastern Canada (Toronto)',
+  '加拿大西部（溫哥華）': 'Western Canada (Vancouver)',
+  '台灣': 'Taiwan',
+  '日本': 'Japan',
+  '韓國': 'Korea',
+  '中國': 'China',
+  '香港、澳門': 'Hong Kong, Macau',
+  '泰國、越南': 'Thailand, Vietnam',
+  '新加坡、馬來西亞': 'Singapore, Malaysia',
+  '英國': 'United Kingdom',
+  '歐洲中部（巴黎、柏林、羅馬）': 'Central Europe (Paris, Berlin, Rome)',
+  '澳洲東部（雪梨）': 'Eastern Australia (Sydney)'
+};
+
+// 介面文字：英文版時查對照表，查不到就用原本的文字；params 會換掉 {名字}
+function t(text, params) {
+  var result = String(text === undefined || text === null ? '' : text);
+  if (LANG === 'en' && EN[result] !== undefined) {
+    result = EN[result];
+  }
+  if (params) {
+    for (var key in params) {
+      result = result.split('{' + key + '}').join(String(params[key]));
+    }
+  }
+  return result;
+}
+
+// 行程內容（地點名稱、備註、地址…）：英文版時用 Google 翻譯好的文字
+function tr(text) {
+  if (LANG !== 'en' || !text) return text;
+  var english = state.translations[text];
+  return english || text;
+}
+
+// 分類名稱：常用的分類查對照表，自己打的分類用 Google 翻譯
+function categoryLabel(text) {
+  if (LANG === 'en' && EN[text] === undefined) return tr(text);
+  return t(text);
+}
+
+function numberLocale() {
+  return LANG === 'en' ? 'en-US' : 'zh-TW';
+}
+
+function hasChinese(text) {
+  return /[㐀-鿿]/.test(String(text || ''));
+}
+
+// 網頁上固定的文字（有 data-t、data-tt、data-tp 的元素）換成目前的語言
+function applyStaticText() {
+  var list = document.querySelectorAll('[data-t], [data-tt], [data-tp]');
+  for (var i = 0; i < list.length; i++) {
+    var el = list[i];
+    if (el.hasAttribute('data-t')) {
+      if (el.getAttribute('data-t') === '') el.setAttribute('data-t', el.textContent);
+      el.textContent = t(el.getAttribute('data-t'));
+    }
+    if (el.hasAttribute('data-tt')) {
+      if (el.getAttribute('data-tt') === '') el.setAttribute('data-tt', el.title);
+      el.title = t(el.getAttribute('data-tt'));
+    }
+    if (el.hasAttribute('data-tp')) {
+      if (el.getAttribute('data-tp') === '') el.setAttribute('data-tp', el.placeholder);
+      el.placeholder = t(el.getAttribute('data-tp'));
+    }
+  }
+  document.documentElement.lang = LANG === 'en' ? 'en' : 'zh-Hant';
+  document.title = t('旅行規劃');
+  // 按鈕顯示「另一種語言」，按了就切換過去
+  document.getElementById('btn-lang').textContent = LANG === 'en' ? '中文' : 'EN';
+}
+
+// 一開始用哪種語言：網址的 ?lang= 優先，再來是上次選的
+function readLanguage() {
+  var fromUrl = '';
+  var el = document.getElementById('url-lang');
+  if (el) fromUrl = el.textContent.trim();
+  var match = location.search.match(/[?&]lang=(en|zh)/);
+  if (match) fromUrl = match[1];
+  if (fromUrl === 'en' || fromUrl === 'zh') return fromUrl;
+  try {
+    var saved = localStorage.getItem('lang');
+    if (saved === 'en' || saved === 'zh') return saved;
+  } catch (e) {}
+  return 'zh';
+}
+
+function setLanguage(lang) {
+  LANG = lang;
+  try {
+    localStorage.setItem('lang', lang);
+  } catch (e) {}
+  applyStaticText();
+  renderAll();
+  loadTranslations();
+}
+
+// 上次翻譯過的內容存在瀏覽器裡，下次打開英文版馬上就有
+function readSavedTranslations() {
+  try {
+    var saved = JSON.parse(localStorage.getItem('translations_en') || '{}');
+    if (saved && typeof saved === 'object') state.translations = saved;
+  } catch (e) {}
+}
+
+// 英文版：把畫面上有中文的行程內容送到伺服器用 Google 翻譯，翻好後重畫
+var translating = {};
+function loadTranslations() {
+  if (LANG !== 'en') return;
+  var texts = [];
+  function add(text) {
+    if (!hasChinese(text)) return;
+    if (state.translations[text] || translating[text]) return;
+    if (texts.indexOf(text) !== -1) return;
+    texts.push(text);
+  }
+  for (var i = 0; i < state.trips.length; i++) add(state.trips[i].name);
+  for (var j = 0; j < state.places.length; j++) {
+    add(state.places[j].name);
+    add(state.places[j].note);
+    add(state.places[j].address);
+  }
+  for (var k = 0; k < state.expenses.length; k++) add(state.expenses[k].title);
+  for (var m = 0; m < state.packing.length; m++) {
+    add(state.packing[m].item);
+    if (EN[state.packing[m].category] === undefined) add(state.packing[m].category);
+  }
+  if (texts.length === 0) return;
+
+  for (var n = 0; n < texts.length; n++) translating[texts[n]] = true;
+  google.script.run
+    .withSuccessHandler(function (result) {
+      for (var a = 0; a < texts.length; a++) delete translating[texts[a]];
+      for (var text in result) state.translations[text] = result[text];
+      try {
+        localStorage.setItem('translations_en', JSON.stringify(state.translations));
+      } catch (e) {}
+      if (LANG === 'en') renderAll();
+    })
+    .withFailureHandler(function () {
+      for (var b = 0; b < texts.length; b++) delete translating[texts[b]];
+    })
+    .translateTexts(texts);
+}
 
 var map = null;
 var mapLayer = null;
@@ -528,9 +934,9 @@ function setBusy(change, label) {
 }
 
 function busyLabel(functionName) {
-  if (functionName === 'getData') return '載入中…';
-  if (functionName === 'searchPlaces') return '搜尋中…';
-  return '儲存中…';
+  if (functionName === 'getData') return t('載入中…');
+  if (functionName === 'searchPlaces') return t('搜尋中…');
+  return t('儲存中…');
 }
 
 // 呼叫 Code.gs 裡的函式
@@ -548,7 +954,7 @@ function call(functionName, args, onDone) {
     })
     .withFailureHandler(function (error) {
       setBusy(-1);
-      toast('出錯了：' + error.message);
+      toast(t('出錯了：') + error.message);
       reload();
     });
   runner[functionName].apply(runner, args);
@@ -585,7 +991,7 @@ function hideSyncStatus() {
 // 同步日曆（手動和自動都用這個），同步時畫面下方會顯示提示
 function runSync(functionName, args, onDone, onFail) {
   calendarSyncRunning = calendarSyncRunning + 1;
-  showSyncStatus('📅 正在同步到 Google 日曆…', false);
+  showSyncStatus(t('📅 正在同步到 Google 日曆…'), false);
   var runner = google.script.run
     .withSuccessHandler(function (result) {
       calendarSyncRunning = calendarSyncRunning - 1;
@@ -606,13 +1012,13 @@ function scheduleCalendarSync() {
   if (!state.hasCalendar || !state.tripId) return;
   if (calendarTimer) clearTimeout(calendarTimer);
   var tripId = state.tripId;
-  showSyncStatus('📅 幾秒後同步到 Google 日曆', true);
+  showSyncStatus(t('📅 幾秒後同步到 Google 日曆'), true);
   calendarTimer = setTimeout(function () {
     calendarTimer = null;
     runSync('syncCalendar', [tripId], function () {
-      toast('📅 已自動同步到 Google 日曆');
+      toast(t('📅 已自動同步到 Google 日曆'));
     }, function (error) {
-      toast('日曆自動同步失敗：' + error.message);
+      toast(t('日曆自動同步失敗：') + error.message);
     });
   }, 5000);
 }
@@ -668,13 +1074,16 @@ function listDays(trip) {
 
 function formatDay(text) {
   var d = stringToDate(text);
+  if (LANG === 'en') {
+    return EN_WEEKDAYS[d.getDay()] + ', ' + EN_MONTHS[d.getMonth()] + ' ' + d.getDate();
+  }
   return (d.getMonth() + 1) + '月' + d.getDate() + '日 ' + WEEKDAYS[d.getDay()];
 }
 
 function formatMoney(cents) {
   var trip = currentTrip();
   var currency = trip ? trip.currency : '';
-  var amount = (cents / 100).toLocaleString('zh-TW', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+  var amount = (cents / 100).toLocaleString(numberLocale(), { minimumFractionDigits: 0, maximumFractionDigits: 2 });
   return amount + ' ' + esc(currency || '');
 }
 
@@ -757,7 +1166,7 @@ function isHotelNight(place) {
 
 // 卡片和地圖上顯示的時間
 function timeLabel(place) {
-  if (isHotelNight(place)) return '最早入住 ' + place.time;
+  if (isHotelNight(place)) return t('最早入住 {time}', { time: place.time });
   if (place.endTime && place.category !== '交通') return place.time + '–' + place.endTime;
   return place.time;
 }
@@ -822,6 +1231,7 @@ function setData(data) {
   }
   // 行程改了（例如換了住宿），天氣的地點可能也要換
   loadWeather();
+  loadTranslations();
 }
 
 function renderAll() {
@@ -836,12 +1246,12 @@ function renderHeader() {
   var select = document.getElementById('trip-select');
   var html = '';
   if (state.trips.length === 0) {
-    html = '<option value="">還沒有旅行</option>';
+    html = '<option value="">' + t('還沒有旅行') + '</option>';
   }
   for (var i = 0; i < state.trips.length; i++) {
     var trip = state.trips[i];
     var selected = trip.id === state.tripId ? ' selected' : '';
-    html += '<option value="' + esc(trip.id) + '"' + selected + '>' + esc(trip.name) + '</option>';
+    html += '<option value="' + esc(trip.id) + '"' + selected + '>' + esc(tr(trip.name)) + '</option>';
   }
   select.innerHTML = html;
 
@@ -860,23 +1270,21 @@ function renderPlan() {
   var trip = currentTrip();
   var container = document.getElementById('plan-days');
   if (!trip) {
-    container.innerHTML = '<div class="empty">還沒有旅行。<br><br><button class="btn primary" onclick="openTripForm(null)">建立第一個旅行</button></div>';
+    container.innerHTML = '<div class="empty">' + t('還沒有旅行。') + '<br><br><button class="btn primary" onclick="openTripForm(null)">' + t('建立第一個旅行') + '</button></div>';
     document.getElementById('add-target').textContent = '';
     return;
   }
 
   var days = listDays(trip);
-  var html = renderDayBlock('', '未安排的地點', '', '');
+  var html = renderDayBlock('', t('未安排的地點'), '', '');
   for (var i = 0; i < days.length; i++) {
-    html += renderDayBlock(days[i], '第 ' + (i + 1) + ' 天', formatDay(days[i]), dayColor(days[i]));
+    html += renderDayBlock(days[i], t('第 {n} 天', { n: i + 1 }), formatDay(days[i]), dayColor(days[i]));
   }
   container.innerHTML = html;
 
-  var targetText = '新地點會加到：未安排';
+  var targetText = t('新地點會加到：未安排（先點一下某天的標題，就會直接加到那天）');
   if (state.selectedDay) {
-    targetText = '新地點會加到：第 ' + (days.indexOf(state.selectedDay) + 1) + ' 天（點日期標題可以切換）';
-  } else {
-    targetText = targetText + '（先點一下某天的標題，就會直接加到那天）';
+    targetText = t('新地點會加到：第 {n} 天（點日期標題可以切換）', { n: days.indexOf(state.selectedDay) + 1 });
   }
   document.getElementById('add-target').textContent = targetText;
 }
@@ -891,32 +1299,32 @@ function renderDayBlock(date, title, dateText, color) {
   html += '<span class="date">' + esc(dateText) + '</span>';
 
   var weather = state.weather[date];
-  var where = state.weatherWhere[date] ? ' title="' + esc(state.weatherWhere[date] + ' 的天氣') + '"' : '';
+  var where = state.weatherWhere[date] ? ' title="' + esc(t('{place} 的天氣', { place: tr(state.weatherWhere[date]) })) + '"' : '';
   html += '<span class="weather"' + where + '>' + (weather ? esc(weather) : '') + '</span>';
 
   var routeUrl = googleRouteUrl(list);
   if (routeUrl) {
-    html += '<a href="' + esc(routeUrl) + '" target="_blank" onclick="event.stopPropagation()">Google 路線</a>';
+    html += '<a href="' + esc(routeUrl) + '" target="_blank" onclick="event.stopPropagation()">' + t('Google 路線') + '</a>';
   }
   html += '</div>';
 
   html += '<div class="drop" data-day="' + date + '">';
   if (list.length === 0 && candidates.length === 0) {
-    html += '<div class="hint">' + (date === '' ? '搜尋到的地點會先放在這裡' : '把地點拖到這裡') + '</div>';
+    html += '<div class="hint">' + (date === '' ? t('搜尋到的地點會先放在這裡') : t('把地點拖到這裡')) + '</div>';
   }
   var stayShown = false;
   for (var i = 0; i < list.length; i++) {
     // 當晚的住宿跟前面的行程隔開（前面有行程時才需要）
     if (date !== '' && i > 0 && !stayShown && isHotelNight(list[i])) {
-      html += '<div class="section-head">🛏 今晚住宿</div>';
+      html += '<div class="section-head">' + t('🛏 今晚住宿') + '</div>';
       stayShown = true;
     }
     html += renderPlaceCard(list[i], i + 1, color);
   }
   if (candidates.length > 0) {
-    html += '<div class="section-head">候補行程（沒填時間，有空再去）</div>';
+    html += '<div class="section-head">' + t('候補行程（沒填時間，有空再去）') + '</div>';
     for (var c = 0; c < candidates.length; c++) {
-      html += renderPlaceCard(candidates[c], '候', CANDIDATE_COLOR);
+      html += renderPlaceCard(candidates[c], t('候'), CANDIDATE_COLOR);
     }
   }
   html += '</div></div>';
@@ -926,20 +1334,20 @@ function renderDayBlock(date, title, dateText, color) {
 function renderPlaceCard(place, number, color) {
   var meta = [];
   if (place.time) meta.push(timeLabel(place));
-  if (place.category) meta.push(place.category);
+  if (place.category) meta.push(t(place.category));
   var cost = costOfPlace(place);
-  if (cost) meta.push('💰 ' + (toCents(cost.amount) / 100).toLocaleString('zh-TW') + ' ' + (currentTrip().currency || ''));
-  if (place.note) meta.push(place.note);
-  if (meta.length === 0 && place.address) meta.push(place.address);
+  if (cost) meta.push('💰 ' + (toCents(cost.amount) / 100).toLocaleString(numberLocale()) + ' ' + (currentTrip().currency || ''));
+  if (place.note) meta.push(tr(place.note));
+  if (meta.length === 0 && place.address) meta.push(tr(place.address));
   var focus = place.id === state.focusId ? ' focus' : '';
 
   var html = '<div class="card' + focus + '" draggable="true" data-id="' + esc(place.id) + '">';
   html += '<span class="num" style="background:' + (color || '#9ca3af') + '">' + (color ? number : '•') + '</span>';
   var linkMark = place.linkId ? '🔗 ' : '';
-  html += '<div class="info"><div class="name">' + linkMark + esc(place.name) + '</div>';
+  html += '<div class="info"><div class="name">' + linkMark + esc(tr(place.name)) + '</div>';
   html += '<div class="meta">' + esc(meta.join(' · ')) + '</div></div>';
   html += '<div class="actions">';
-  html += '<button data-act="edit" title="編輯">✎</button>';
+  html += '<button data-act="edit" title="' + t('編輯') + '">✎</button>';
   html += '</div></div>';
   return html;
 }
@@ -1044,11 +1452,11 @@ function doSearch() {
   var query = document.getElementById('search-input').value.trim();
   if (query === '') return;
   if (!currentTrip()) {
-    toast('請先建立一個旅行');
+    toast(t('請先建立一個旅行'));
     return;
   }
-  document.getElementById('search-results').innerHTML = '<div class="muted">搜尋中…</div>';
-  call('searchPlaces', [query], function (results) {
+  document.getElementById('search-results').innerHTML = '<div class="muted">' + t('搜尋中…') + '</div>';
+  call('searchPlaces', [query, LANG], function (results) {
     state.searchResults = results;
     renderSearchResults();
   });
@@ -1057,13 +1465,13 @@ function doSearch() {
 function renderSearchResults() {
   var html = '';
   if (state.searchResults.length === 0) {
-    html = '<div class="muted">找不到結果，試試換個關鍵字，或用「手動新增地點」。</div>';
+    html = '<div class="muted">' + t('找不到結果，試試換個關鍵字，或用「手動新增地點」。') + '</div>';
   }
   for (var i = 0; i < state.searchResults.length; i++) {
     var r = state.searchResults[i];
     html += '<div class="result"><div class="grow"><div><b>' + esc(r.name) + '</b></div>';
     html += '<div class="muted">' + esc(r.address) + '</div></div>';
-    html += '<button class="btn small primary" onclick="addSearchResult(' + i + ')">加入</button></div>';
+    html += '<button class="btn small primary" onclick="addSearchResult(' + i + ')">' + t('加入') + '</button></div>';
   }
   document.getElementById('search-results').innerHTML = html;
 }
@@ -1088,7 +1496,7 @@ function addSearchResult(index) {
   document.getElementById('search-input').value = '';
   call('saveItem', ['places', place], function (data) {
     setData(data);
-    toast('已加入「' + r.name + '」');
+    toast(t('已加入「{name}」', { name: r.name }));
     // 地圖移到新加入的地點
     if (map && !isMobile()) {
       map.setView([parseFloat(r.lat), parseFloat(r.lng)], Math.max(map.getZoom(), 14));
@@ -1142,19 +1550,19 @@ function renderMap() {
       var label = date === '' ? '•' : String(stopNumber);
       var markerColor = color;
       if (candidate) {
-        label = '候';
+        label = t('候');
         markerColor = CANDIDATE_COLOR;
       }
       var marker = L.marker(latlng, { icon: makeIcon(markerColor, label) }).addTo(mapLayer);
-      var popup = '<b>' + esc(place.name) + '</b>';
+      var popup = '<b>' + esc(tr(place.name)) + '</b>';
       if (candidate) {
-        popup += '<br>第 ' + (days.indexOf(date) + 1) + ' 天 · 候補行程';
+        popup += '<br>' + t('第 {n} 天 · 候補行程', { n: days.indexOf(date) + 1 });
       } else if (date !== '') {
-        popup += '<br>第 ' + (days.indexOf(date) + 1) + ' 天 · 第 ' + stopNumber + ' 站';
+        popup += '<br>' + t('第 {n} 天 · 第 {stop} 站', { n: days.indexOf(date) + 1, stop: stopNumber });
       }
       if (place.time) popup += '<br>' + esc(timeLabel(place));
-      if (place.address) popup += '<br><span style="color:#6b7280">' + esc(place.address) + '</span>';
-      popup += '<br><a target="_blank" href="https://www.google.com/maps/search/?api=1&query=' + latlng[0] + ',' + latlng[1] + '">在 Google Maps 開啟</a>';
+      if (place.address) popup += '<br><span style="color:#6b7280">' + esc(tr(place.address)) + '</span>';
+      popup += '<br><a target="_blank" href="https://www.google.com/maps/search/?api=1&query=' + latlng[0] + ',' + latlng[1] + '">' + t('在 Google Maps 開啟') + '</a>';
       marker.bindPopup(popup);
       markers[place.id] = marker;
       if (date !== '' && !candidate) line.push(latlng);
@@ -1239,7 +1647,7 @@ function focusPlace(id) {
   }
   var marker = markers[id];
   if (!marker) {
-    toast('這個地點沒有座標，地圖上看不到');
+    toast(t('這個地點沒有座標，地圖上看不到'));
     return;
   }
   state.pendingFit = null;
@@ -1493,7 +1901,7 @@ function renderCosts() {
   var el = document.getElementById('tab-cost');
   var trip = currentTrip();
   if (!trip) {
-    el.innerHTML = '<div class="empty">請先建立一個旅行。</div>';
+    el.innerHTML = '<div class="empty">' + t('請先建立一個旅行。') + '</div>';
     return;
   }
 
@@ -1511,23 +1919,23 @@ function renderCosts() {
 
   // 旅伴
   var html = '<div class="box"><div class="row" style="justify-content:space-between;margin-bottom:8px">';
-  html += '<h3 style="margin:0">旅伴（' + names.length + ' 人）</h3>';
-  html += '<button class="btn small" onclick="openTripForm(currentTrip())">編輯旅伴</button></div>';
+  html += '<h3 style="margin:0">' + t('旅伴（{n} 人）', { n: names.length }) + '</h3>';
+  html += '<button class="btn small" onclick="openTripForm(currentTrip())">' + t('編輯旅伴') + '</button></div>';
   html += '<div class="members">';
   if (names.length === 0) {
-    html += '<span class="muted">還沒有旅伴，按「編輯旅伴」加入。</span>';
+    html += '<span class="muted">' + t('還沒有旅伴，按「編輯旅伴」加入。') + '</span>';
   }
   for (var m = 0; m < names.length; m++) {
     html += '<span class="member">' + avatarHtml(names[m], m) + esc(names[m]) + '</span>';
   }
   html += '</div></div>';
 
-  html += '<div class="row" style="margin-bottom:12px"><button class="btn primary grow" onclick="openExpenseForm(null)">＋ 新增支出</button></div>';
+  html += '<div class="row" style="margin-bottom:12px"><button class="btn primary grow" onclick="openExpenseForm(null)">' + t('＋ 新增支出') + '</button></div>';
 
   // 旅程總支出
-  html += '<div class="money-card" style="margin-bottom:8px"><div class="label">旅程總支出</div>';
+  html += '<div class="money-card" style="margin-bottom:8px"><div class="label">' + t('旅程總支出') + '</div>';
   html += '<div class="big">' + formatMoney(total) + '</div>';
-  html += '<div class="small">' + state.expenses.length + ' 筆支出 · ' + esc(trip.currency || '') + '</div></div>';
+  html += '<div class="small">' + t('{n} 筆支出', { n: state.expenses.length }) + ' · ' + esc(trip.currency || '') + '</div></div>';
 
   // 每個人的應付總額和實際代墊
   if (names.length > 0) {
@@ -1535,17 +1943,17 @@ function renderCosts() {
     for (var p = 0; p < names.length; p++) {
       var person = people[names[p]];
       var balance = balanceOf(person);
-      html += '<div class="money-card"><div class="label">' + avatarHtml(names[p], p) + esc(names[p]) + ' 的應付總額</div>';
+      html += '<div class="money-card"><div class="label">' + avatarHtml(names[p], p) + esc(t('{name} 的應付總額', { name: names[p] })) + '</div>';
       html += '<div class="big">' + formatMoney(person.share) + '</div>';
-      html += '<div class="small">實際代墊 ' + formatMoney(person.paid) + '</div>';
-      if (person.sent > 0) html += '<div class="small">已還給別人 ' + formatMoney(person.sent) + '</div>';
-      if (person.got > 0) html += '<div class="small">已收回 ' + formatMoney(person.got) + '</div>';
+      html += '<div class="small">' + t('實際代墊 {money}', { money: formatMoney(person.paid) }) + '</div>';
+      if (person.sent > 0) html += '<div class="small">' + t('已還給別人 {money}', { money: formatMoney(person.sent) }) + '</div>';
+      if (person.got > 0) html += '<div class="small">' + t('已收回 {money}', { money: formatMoney(person.got) }) + '</div>';
       if (balance > 0) {
-        html += '<div class="small plus">多付了 ' + formatMoney(balance) + '</div>';
+        html += '<div class="small plus">' + t('多付了 {money}', { money: formatMoney(balance) }) + '</div>';
       } else if (balance < 0) {
-        html += '<div class="small minus">還要補 ' + formatMoney(-balance) + '</div>';
+        html += '<div class="small minus">' + t('還要補 {money}', { money: formatMoney(-balance) }) + '</div>';
       } else {
-        html += '<div class="small">剛好打平</div>';
+        html += '<div class="small">' + t('剛好打平') + '</div>';
       }
       html += '</div>';
     }
@@ -1561,30 +1969,30 @@ function renderCosts() {
       var check = splitExpense(state.expenses[u], memberNames);
       if (check.received < check.owed) unsettled++;
     }
-    html += '<div class="settle-card"><div class="title">結算</div>';
+    html += '<div class="settle-card"><div class="title">' + t('結算') + '</div>';
     if (settlement.length === 0) {
-      html += '<div class="settle-item"><div class="who">大家都打平了，不用轉帳</div></div>';
+      html += '<div class="settle-item"><div class="who">' + t('大家都打平了，不用轉帳') + '</div></div>';
     }
     for (var s = 0; s < settlement.length; s++) {
-      html += '<div class="settle-item"><div class="who">' + esc(settlement[s].from) + ' 應轉給 ' + esc(settlement[s].to) + '</div>';
+      html += '<div class="settle-item"><div class="who">' + esc(t('{from} 應轉給 {to}', { from: settlement[s].from, to: settlement[s].to })) + '</div>';
       html += '<div class="money">' + formatMoney(settlement[s].amount) + '</div></div>';
     }
     html += '<div class="note">';
     if (unsettled > 0) {
-      html += '<b>' + unsettled + ' 筆支出尚未結清</b>。';
-      html += '<button class="btn small" style="margin:0 6px" onclick="settleAll()">✓ 全部已結清</button>';
+      html += '<b>' + t('{n} 筆支出尚未結清', { n: unsettled }) + '</b>' + t('。');
+      html += '<button class="btn small" style="margin:0 6px" onclick="settleAll()">' + t('✓ 全部已結清') + '</button>';
     } else {
-      html += '<b>所有支出都已結清</b>。';
+      html += '<b>' + t('所有支出都已結清') + '</b>' + t('。');
     }
-    html += '已經扣掉「已收金額」，並把大家互相代墊的錢抵銷，用最少的轉帳次數算好。收到錢後，點開那筆支出填寫「已收金額」，這裡就會更新。</div></div>';
+    html += t('已經扣掉「已收金額」，並把大家互相代墊的錢抵銷，用最少的轉帳次數算好。收到錢後，點開那筆支出填寫「已收金額」，這裡就會更新。') + '</div></div>';
 
     // 支出分類
-    html += '<div class="box"><h3>支出分類</h3>';
+    html += '<div class="box"><h3>' + t('支出分類') + '</h3>';
     for (var c = 0; c < COST_CATEGORIES.length; c++) {
       var name = COST_CATEGORIES[c];
       if (!byCategory[name]) continue;
       var percent = Math.round(byCategory[name] / total * 100);
-      html += '<div class="bar-line"><span class="label">' + esc(name) + '</span>';
+      html += '<div class="bar-line"><span class="label">' + esc(t(name)) + '</span>';
       html += '<span class="bar"><div style="width:' + percent + '%"></div></span>';
       html += '<span class="percent">' + percent + '%</span>';
       html += '<span class="amount">' + formatMoney(byCategory[name]) + '</span></div>';
@@ -1592,9 +2000,9 @@ function renderCosts() {
     html += '</div>';
   }
 
-  html += '<div class="box"><h3>全部費用</h3>';
+  html += '<div class="box"><h3>' + t('全部費用') + '</h3>';
   if (state.expenses.length === 0) {
-    html += '<div class="muted">還沒有費用。</div>';
+    html += '<div class="muted">' + t('還沒有費用。') + '</div>';
   }
   var sorted = state.expenses.slice();
   sorted.sort(function (a, b) {
@@ -1605,18 +2013,18 @@ function renderCosts() {
   for (var e = 0; e < sorted.length; e++) {
     var expense = sorted[e];
     html += '<div class="expense" onclick="openExpenseForm(\'' + esc(expense.id) + '\')">';
-    html += '<div class="info"><div><b>' + esc(expense.title) + '</b> <span class="tag">' + esc(expense.category) + '</span></div>';
-    html += '<div class="muted">' + esc(expense.date) + ' · ' + esc(expense.payer) + ' 付款 · ' + esc(expense.sharedBy || '全部人') + ' 分攤</div>';
+    html += '<div class="info"><div><b>' + esc(tr(expense.title)) + '</b> <span class="tag">' + esc(t(expense.category)) + '</span></div>';
+    html += '<div class="muted">' + esc(expense.date) + ' · ' + esc(t('{payer} 付款', { payer: expense.payer })) + ' · ' + esc(t('{people} 分攤', { people: expense.sharedBy || t('全部人') })) + '</div>';
     var costPlace = costPlaceName(expense);
     if (costPlace) html += '<div class="muted">📍 ' + esc(costPlace) + '</div>';
     var info = splitExpense(expense, memberNames);
     if (info.owed > 0) {
       if (info.received >= info.owed) {
-        html += '<span class="status done">已結清</span>';
+        html += '<span class="status done">' + t('已結清') + '</span>';
       } else if (info.received > 0) {
-        html += '<span class="status part">已收 ' + formatMoney(info.received) + ' / ' + formatMoney(info.owed) + '</span>';
+        html += '<span class="status part">' + t('已收 {got} / {owed}', { got: formatMoney(info.received), owed: formatMoney(info.owed) }) + '</span>';
       } else {
-        html += '<span class="status todo">未收 ' + formatMoney(info.owed) + '</span>';
+        html += '<span class="status todo">' + t('未收 {money}', { money: formatMoney(info.owed) }) + '</span>';
       }
     }
     html += '</div>';
@@ -1632,7 +2040,7 @@ function renderPacking() {
   var el = document.getElementById('tab-pack');
   var trip = currentTrip();
   if (!trip) {
-    el.innerHTML = '<div class="empty">請先建立一個旅行。</div>';
+    el.innerHTML = '<div class="empty">' + t('請先建立一個旅行。') + '</div>';
     return;
   }
 
@@ -1646,7 +2054,7 @@ function renderPacking() {
   var total = state.packing.length;
   var percent = total > 0 ? Math.round(doneCount / total * 100) : 0;
 
-  var memberOptions = '<option value="">負責人（可不填）</option>';
+  var memberOptions = '<option value="">' + t('負責人（可不填）') + '</option>';
   var members = splitNames(trip.members);
   for (var m = 0; m < members.length; m++) {
     memberOptions += '<option>' + esc(members[m]) + '</option>';
@@ -1657,31 +2065,31 @@ function renderPacking() {
   }
 
   var html = '<div class="box">';
-  html += '<div class="row" style="margin-bottom:8px"><input type="text" id="pack-item" class="grow" placeholder="物品，例如：防曬乳"></div>';
-  html += '<div class="row"><input type="text" id="pack-category" class="grow" placeholder="分類" list="pack-categories">';
+  html += '<div class="row" style="margin-bottom:8px"><input type="text" id="pack-item" class="grow" placeholder="' + t('物品，例如：防曬乳') + '"></div>';
+  html += '<div class="row"><input type="text" id="pack-category" class="grow" placeholder="' + t('分類') + '" list="pack-categories">';
   html += '<datalist id="pack-categories">' + categoryOptions + '</datalist>';
   html += '<select id="pack-owner" class="grow">' + memberOptions + '</select>';
-  html += '<button class="btn primary" onclick="addPackingItem()">加入</button></div>';
+  html += '<button class="btn primary" onclick="addPackingItem()">' + t('加入') + '</button></div>';
   html += '</div>';
 
-  html += '<div class="row"><b class="grow">已準備 ' + doneCount + ' / ' + total + '</b>';
-  html += '<button class="btn small" onclick="loadPackingTemplate()">載入常用清單</button></div>';
+  html += '<div class="row"><b class="grow">' + t('已準備 {done} / {total}', { done: doneCount, total: total }) + '</b>';
+  html += '<button class="btn small" onclick="loadPackingTemplate()">' + t('載入常用清單') + '</button></div>';
   html += '<div class="progress"><div style="width:' + percent + '%"></div></div>';
 
   if (total === 0) {
-    html += '<div class="empty">清單是空的。可以自己加，或按「載入常用清單」。</div>';
+    html += '<div class="empty">' + t('清單是空的。可以自己加，或按「載入常用清單」。') + '</div>';
   }
   for (var g = 0; g < categories.length; g++) {
-    html += '<div class="pack-group"><h4>' + esc(categories[g]) + '</h4>';
+    html += '<div class="pack-group"><h4>' + esc(categoryLabel(categories[g])) + '</h4>';
     for (var j = 0; j < state.packing.length; j++) {
       var item = state.packing[j];
       if ((item.category || '其他') !== categories[g]) continue;
       var done = item.done === 'TRUE';
       html += '<div class="pack-item' + (done ? ' done' : '') + '">';
       html += '<input type="checkbox"' + (done ? ' checked' : '') + ' onchange="togglePacking(\'' + esc(item.id) + '\', this.checked)">';
-      html += '<span class="text">' + esc(item.item) + '</span>';
+      html += '<span class="text">' + esc(tr(item.item)) + '</span>';
       if (item.owner) html += '<span class="tag">' + esc(item.owner) + '</span>';
-      html += '<button class="del" title="刪除" onclick="deletePacking(\'' + esc(item.id) + '\')">×</button>';
+      html += '<button class="del" title="' + t('刪除') + '" onclick="deletePacking(\'' + esc(item.id) + '\')">×</button>';
       html += '</div>';
     }
     html += '</div>';
@@ -1692,7 +2100,7 @@ function renderPacking() {
 function addPackingItem() {
   var item = document.getElementById('pack-item').value.trim();
   if (item === '') {
-    toast('請輸入物品名稱');
+    toast(t('請輸入物品名稱'));
     return;
   }
   var data = {
@@ -1720,7 +2128,7 @@ function deletePacking(id) {
 function loadPackingTemplate() {
   call('addPackingTemplate', [state.tripId], function (data) {
     setData(data);
-    toast('已加入常用清單');
+    toast(t('已加入常用清單'));
   });
 }
 
@@ -1733,20 +2141,20 @@ function openForm(options) {
   formState.picked = options.picked || {}; // 表單裡搜尋並選好的地點（編輯時會先帶入原本的地點）
   formState.searchResults = {}; // 表單裡每個搜尋框的搜尋結果
   var values = options.values || {};
-  var html = '<h2>' + esc(options.title) + '</h2>';
+  var html = '<h2>' + esc(t(options.title)) + '</h2>';
   if (options.intro) html += '<div class="field">' + options.intro + '</div>';
   for (var i = 0; i < options.fields.length; i++) {
     var field = options.fields[i];
     var value = values[field.key];
     if (value === undefined || value === null) value = '';
-    html += '<div class="field"><label class="top">' + esc(field.label) + (field.required ? ' *' : '') + '</label>';
+    html += '<div class="field"><label class="top">' + esc(t(field.label)) + (field.required ? ' *' : '') + '</label>';
 
     if (field.type === 'select') {
       html += '<select name="' + field.key + '">';
       for (var j = 0; j < field.options.length; j++) {
         var option = field.options[j];
         var selected = String(option.value) === String(value) ? ' selected' : '';
-        html += '<option value="' + esc(option.value) + '"' + selected + '>' + esc(option.label) + '</option>';
+        html += '<option value="' + esc(option.value) + '"' + selected + '>' + esc(t(option.label)) + '</option>';
       }
       html += '</select>';
     } else if (field.type === 'checks') {
@@ -1761,28 +2169,28 @@ function openForm(options) {
     } else if (field.type === 'placeSearch') {
       // 可以搜尋地點的欄位：輸入名稱 → 按搜尋 → 從結果裡選一個
       html += '<div class="row"><input type="text" class="grow" name="' + field.key + '" value="' + esc(value) + '"';
-      html += ' placeholder="' + esc(field.placeholder || '') + '"';
+      html += ' placeholder="' + esc(t(field.placeholder || '')) + '"';
       html += ' onkeydown="if (event.key === \'Enter\') { formSearchPlace(\'' + field.key + '\'); return false; }">';
-      html += '<button type="button" class="btn small" onclick="formSearchPlace(\'' + field.key + '\')">搜尋</button></div>';
+      html += '<button type="button" class="btn small" onclick="formSearchPlace(\'' + field.key + '\')">' + t('搜尋') + '</button></div>';
       var preset = formState.picked[field.key];
-      html += '<div class="muted" id="pick-' + field.key + '">' + (preset ? '✓ 已選：' + esc(preset.name) + (preset.address ? ' · ' + esc(preset.address) : '') : '') + '</div>';
+      html += '<div class="muted" id="pick-' + field.key + '">' + (preset ? t('✓ 已選：') + esc(preset.name) + (preset.address ? ' · ' + esc(preset.address) : '') : '') + '</div>';
       html += '<div class="search-results" id="results-' + field.key + '"></div>';
     } else {
       var step = field.type === 'number' ? ' step="0.01" inputmode="decimal"' : '';
-      var placeholder = field.placeholder ? ' placeholder="' + esc(field.placeholder) + '"' : '';
+      var placeholder = field.placeholder ? ' placeholder="' + esc(t(field.placeholder)) + '"' : '';
       html += '<input type="' + field.type + '" name="' + field.key + '" value="' + esc(value) + '"' + step + placeholder + '>';
     }
-    if (field.help) html += '<div class="muted">' + esc(field.help) + '</div>';
+    if (field.help) html += '<div class="muted">' + esc(t(field.help)) + '</div>';
     html += '</div>';
   }
   html += '<div class="modal-buttons">';
-  if (options.onDelete) html += '<button class="btn danger" onclick="formDelete()">刪除</button>';
+  if (options.onDelete) html += '<button class="btn danger" onclick="formDelete()">' + t('刪除') + '</button>';
   html += '<span class="grow"></span>';
   if (options.hideSave) {
-    html += '<button class="btn primary" onclick="closeForm()">好</button>';
+    html += '<button class="btn primary" onclick="closeForm()">' + t('好') + '</button>';
   } else {
-    html += '<button class="btn" onclick="closeForm()">取消</button>';
-    html += '<button class="btn primary" onclick="formSave()">' + esc(options.saveLabel || '儲存') + '</button>';
+    html += '<button class="btn" onclick="closeForm()">' + t('取消') + '</button>';
+    html += '<button class="btn primary" onclick="formSave()">' + esc(t(options.saveLabel || '儲存')) + '</button>';
   }
   html += '</div>';
 
@@ -1822,20 +2230,20 @@ function formSave() {
       values[field.key] = sheet.querySelector('[name="' + field.key + '"]').value.trim();
     }
     if (field.required && (values[field.key] === '' || values[field.key].length === 0)) {
-      toast('請填寫「' + field.label + '」');
+      toast(t('請填寫「{label}」', { label: t(field.label) }));
       return;
     }
   }
   var error = formState.onSave(values);
   if (error) {
-    toast(error);
+    toast(t(error));
     return;
   }
   closeForm();
 }
 
 function formDelete() {
-  var message = formState.deleteMessage || '確定要刪除嗎？刪除後不能復原。';
+  var message = formState.deleteMessage || t('確定要刪除嗎？刪除後不能復原。');
   if (!confirm(message)) return;
   formState.onDelete();
   closeForm();
@@ -1952,13 +2360,13 @@ function openTripForm(trip) {
 function openPlaceForm(place) {
   var trip = currentTrip();
   if (!trip) {
-    toast('請先建立一個旅行');
+    toast(t('請先建立一個旅行'));
     return;
   }
   var days = listDays(trip);
   var dayOptions = [{ value: '', label: '未安排' }];
   for (var i = 0; i < days.length; i++) {
-    dayOptions.push({ value: days[i], label: '第 ' + (i + 1) + ' 天（' + formatDay(days[i]) + '）' });
+    dayOptions.push({ value: days[i], label: t('第 {n} 天（{date}）', { n: i + 1, date: formatDay(days[i]) }) });
   }
   var categoryOptions = [];
   for (var j = 0; j < PLACE_CATEGORIES.length; j++) {
@@ -1972,16 +2380,16 @@ function openPlaceForm(place) {
   if (group.length > 1) {
     var kind = place.category === '住宿' ? '住宿' : '交通';
     var opener = kind === '住宿' ? 'openHotelForm' : 'openTransportForm';
-    intro = '🔗 這站屬於一組' + kind + '（共 ' + group.length + ' 站），刪除時會整組一起刪除。' +
-      '<div style="margin-top:8px"><button type="button" class="btn small primary" onclick="' + opener + '(groupOf(findById(state.places, \'' + esc(place.id) + '\')))">✏️ 編輯整組' + kind + '</button></div>' +
-      '<div class="muted" style="margin-top:6px">下面只改這一站（例如這天的時間或備註）。</div>';
+    intro = t('🔗 這站屬於一組{kind}（共 {n} 站），刪除時會整組一起刪除。', { kind: t(kind), n: group.length }) +
+      '<div style="margin-top:8px"><button type="button" class="btn small primary" onclick="' + opener + '(groupOf(findById(state.places, \'' + esc(place.id) + '\')))">' + t('✏️ 編輯整組{kind}', { kind: t(kind) }) + '</button></div>' +
+      '<div class="muted" style="margin-top:6px">' + t('下面只改這一站（例如這天的時間或備註）。') + '</div>';
   }
 
   openForm({
     title: place ? '編輯地點' : '新增地點',
     values: values,
     intro: intro,
-    deleteMessage: (group.length > 1 ? '這站屬於一組（共 ' + group.length + ' 站），會整組一起刪除。' : '') + costDeleteNote(cost) + '確定要刪除嗎？',
+    deleteMessage: (group.length > 1 ? t('這站屬於一組（共 {n} 站），會整組一起刪除。', { n: group.length }) : '') + costDeleteNote(cost) + t('確定要刪除嗎？'),
     fields: [
       { key: 'name', label: '名稱', type: 'text', required: true },
       { key: 'date', label: '哪一天', type: 'select', options: dayOptions },
@@ -2050,18 +2458,18 @@ function formSearchPlace(key) {
   var query = input.value.trim();
   if (query === '') return;
   var box = document.getElementById('results-' + key);
-  box.innerHTML = '<div class="muted">搜尋中…</div>';
-  call('searchPlaces', [query], function (results) {
+  box.innerHTML = '<div class="muted">' + t('搜尋中…') + '</div>';
+  call('searchPlaces', [query, LANG], function (results) {
     if (!formState) return;
     formState.searchResults[key] = results;
     var html = '';
     if (results.length === 0) {
-      html = '<div class="muted">找不到結果。可以直接用這個名稱儲存，只是地圖上不會顯示。</div>';
+      html = '<div class="muted">' + t('找不到結果。可以直接用這個名稱儲存，只是地圖上不會顯示。') + '</div>';
     }
     for (var i = 0; i < results.length; i++) {
       html += '<div class="result"><div class="grow"><div><b>' + esc(results[i].name) + '</b></div>';
       html += '<div class="muted">' + esc(results[i].address) + '</div></div>';
-      html += '<button type="button" class="btn small primary" onclick="formPickPlace(\'' + key + '\', ' + i + ')">選這個</button></div>';
+      html += '<button type="button" class="btn small primary" onclick="formPickPlace(\'' + key + '\', ' + i + ')">' + t('選這個') + '</button></div>';
     }
     box.innerHTML = html;
   });
@@ -2071,7 +2479,7 @@ function formPickPlace(key, index) {
   var r = formState.searchResults[key][index];
   formState.picked[key] = r;
   document.querySelector('#modal-sheet [name="' + key + '"]').value = r.name;
-  document.getElementById('pick-' + key).innerHTML = '✓ 已選：' + esc(r.name) + ' · ' + esc(r.address);
+  document.getElementById('pick-' + key).innerHTML = t('✓ 已選：') + esc(r.name) + ' · ' + esc(r.address);
   document.getElementById('results-' + key).innerHTML = '';
 }
 
@@ -2086,12 +2494,12 @@ function openCalendarPanel() {
   } catch (e) {}
 
   var status = state.hasCalendar
-    ? '已經有「旅行：' + esc(trip.name) + '」日曆。改了行程後，幾秒內會<b>自動同步</b>。'
-    : '還沒有日曆。按下面的按鈕，或直接輸入 Gmail 加入，就會建立「旅行：' + esc(trip.name) + '」日曆。';
+    ? t('已經有「旅行：{name}」日曆。改了行程後，幾秒內會<b>自動同步</b>。', { name: esc(trip.name) })
+    : t('還沒有日曆。按下面的按鈕，或直接輸入 Gmail 加入，就會建立「旅行：{name}」日曆。', { name: esc(trip.name) });
 
   openForm({
     title: '📅 Google 日曆',
-    intro: status + '<div style="margin-top:10px"><button type="button" class="btn" onclick="runCalendarSync()">🔄 現在同步一次</button></div>',
+    intro: status + '<div style="margin-top:10px"><button type="button" class="btn" onclick="runCalendarSync()">' + t('🔄 現在同步一次') + '</button></div>',
     values: { email: savedEmail },
     saveLabel: '加入日曆',
     fields: [
@@ -2110,12 +2518,11 @@ function openCalendarPanel() {
           title: '已加入日曆',
           fields: [],
           hideSave: true,
-          intro: '已把 <b>' + esc(result.email) + '</b> 加進「' + esc(result.calendarName) + '」。<br><br>' +
-            '如果你的 Google 日曆還沒出現它，請<a target="_blank" href="' + esc(result.addUrl) + '">點這裡加到我的日曆</a>' +
-            '（要用 ' + esc(result.email) + ' 登入 Google）。'
+          intro: t('已把 <b>{email}</b> 加進「{calendar}」。', { email: esc(result.email), calendar: esc(result.calendarName) }) + '<br><br>' +
+            t('如果你的 Google 日曆還沒出現它，請<a target="_blank" href="{url}">點這裡加到我的日曆</a>（要用 {email} 登入 Google）。', { url: esc(result.addUrl), email: esc(result.email) })
         });
       }, function (error) {
-        toast('出錯了：' + error.message);
+        toast(t('出錯了：') + error.message);
       });
     }
   });
@@ -2126,9 +2533,9 @@ function runCalendarSync() {
   closeForm();
   runSync('syncCalendar', [trip.id], function (result) {
     state.hasCalendar = true;
-    toast('📅 已把 ' + result.count + ' 個行程同步到「' + result.calendarName + '」');
+    toast(t('📅 已把 {n} 個行程同步到「{calendar}」', { n: result.count, calendar: result.calendarName }));
   }, function (error) {
-    toast('日曆同步失敗：' + error.message);
+    toast(t('日曆同步失敗：') + error.message);
   });
 }
 
@@ -2174,7 +2581,7 @@ function dayOptionsOf(trip) {
   var days = listDays(trip);
   var options = [{ value: '', label: '未安排' }];
   for (var i = 0; i < days.length; i++) {
-    options.push({ value: days[i], label: '第 ' + (i + 1) + ' 天（' + formatDay(days[i]) + '）' });
+    options.push({ value: days[i], label: t('第 {n} 天（{date}）', { n: i + 1, date: formatDay(days[i]) }) });
   }
   return options;
 }
@@ -2202,16 +2609,16 @@ function saveGroup(group, items, message, cost) {
 function openHotelForm(group) {
   var trip = currentTrip();
   if (!trip) {
-    toast('請先建立一個旅行');
+    toast(t('請先建立一個旅行'));
     return;
   }
   var days = listDays(trip);
   var dayOptions = [];
   for (var i = 0; i < days.length; i++) {
-    dayOptions.push({ value: days[i], label: '第 ' + (i + 1) + ' 天（' + formatDay(days[i]) + '）' });
+    dayOptions.push({ value: days[i], label: t('第 {n} 天（{date}）', { n: i + 1, date: formatDay(days[i]) }) });
   }
   if (dayOptions.length === 0) {
-    toast('這個旅行沒有日期');
+    toast(t('這個旅行沒有日期'));
     return;
   }
 
@@ -2281,12 +2688,12 @@ function openHotelForm(group) {
         items.push(hotelItem(v.checkOut, orderBeforeFirst(v.checkOut, linkId), v.checkOutTime, '退房' + extra));
       }
       var cost = costFromForm(v, hotelCost, '住宿：' + v.hotel.name, v.checkIn, '住宿');
-      saveGroup(group, items, '已' + (group ? '更新' : '加入') + '住宿：' + v.hotel.name + '（' + nights + ' 晚）', cost);
+      saveGroup(group, items, t(group ? '已更新住宿：{name}（{n} 晚）' : '已加入住宿：{name}（{n} 晚）', { name: v.hotel.name, n: nights }), cost);
     },
     onDelete: group ? function () {
       call('deleteItem', ['places', group[0].id, state.tripId], setData);
     } : null,
-    deleteMessage: group ? '會刪除這個住宿的全部 ' + group.length + ' 站。' + costDeleteNote(hotelCost) + '確定嗎？' : ''
+    deleteMessage: group ? t('會刪除這個住宿的全部 {n} 站。', { n: group.length }) + costDeleteNote(hotelCost) + t('確定嗎？') : ''
   });
   setupCostFields();
 }
@@ -2302,7 +2709,7 @@ function noteAfterPrefix(note) {
 function openTransportForm(group) {
   var trip = currentTrip();
   if (!trip) {
-    toast('請先建立一個旅行');
+    toast(t('請先建立一個旅行'));
     return;
   }
   var dayOptions = dayOptionsOf(trip);
@@ -2330,7 +2737,7 @@ function openTransportForm(group) {
     title: group ? '編輯交通（整組）' : '新增交通',
     values: values,
     picked: picked,
-    deleteMessage: group ? '起點和終點兩站會一起刪除。' + costDeleteNote(transportCost) + '確定嗎？' : '',
+    deleteMessage: group ? t('起點和終點兩站會一起刪除。') + costDeleteNote(transportCost) + t('確定嗎？') : '',
     onDelete: group ? function () {
       call('deleteItem', ['places', group[0].id, state.tripId], setData);
     } : null,
@@ -2385,7 +2792,7 @@ function openTransportForm(group) {
       };
       var costTitle = '交通：' + (v.title ? v.title : v.from.name + ' → ' + v.to.name);
       var cost = costFromForm(v, transportCost, costTitle, date, '交通');
-      saveGroup(group, [start, end], '已' + (group ? '更新' : '加入') + '交通：' + v.from.name + ' → ' + v.to.name, cost);
+      saveGroup(group, [start, end], t(group ? '已更新交通：{route}' : '已加入交通：{route}', { route: v.from.name + ' → ' + v.to.name }), cost);
     }
   });
   setupCostFields();
@@ -2418,8 +2825,8 @@ function costPlaceName(expense) {
   var place = placeOfCost(expense);
   if (!place) return '';
   var group = groupOf(place);
-  if (group.length > 1 && place.category === '交通') return group[0].name + ' → ' + group[group.length - 1].name;
-  return place.name;
+  if (group.length > 1 && place.category === '交通') return tr(group[0].name) + ' → ' + tr(group[group.length - 1].name);
+  return tr(place.name);
 }
 
 // 地點分類 → 費用分類
@@ -2441,7 +2848,7 @@ function costFields() {
     payerOptions.push({ value: members[i], label: members[i] });
   }
   return [
-    { key: 'costAmount', label: '💰 費用（' + (trip.currency || '') + '）', type: 'number', help: '可以不填。填了會自動加到「費用」，跟這個行程連在一起' },
+    { key: 'costAmount', label: t('💰 費用（{currency}）', { currency: trip.currency || '' }), type: 'number', help: '可以不填。填了會自動加到「費用」，跟這個行程連在一起' },
     { key: 'costPayer', label: '誰付款', type: 'select', options: payerOptions },
     { key: 'costSharedBy', label: '誰分攤', type: 'checks', options: members }
   ];
@@ -2487,7 +2894,7 @@ function costFromForm(v, cost, title, date, category) {
 
 function costDeleteNote(cost) {
   if (!cost) return '';
-  return '連在一起的費用「' + cost.title + '」也會一起刪除。';
+  return t('連在一起的費用「{title}」也會一起刪除。', { title: tr(cost.title) });
 }
 
 // 沒填金額時，先把「誰付款」「誰分攤」收起來，表單比較短
@@ -2518,10 +2925,10 @@ function settleAll() {
     }
   }
   if (items.length === 0) return;
-  if (!confirm('把 ' + items.length + ' 筆還沒結清的費用都標成「已結清」嗎？')) return;
+  if (!confirm(t('把 {n} 筆還沒結清的費用都標成「已結清」嗎？', { n: items.length }))) return;
   call('updateItems', ['expenses', items, state.tripId], function (data) {
     setData(data);
-    toast('已把 ' + items.length + ' 筆費用標成已結清');
+    toast(t('已把 {n} 筆費用標成已結清', { n: items.length }));
   });
 }
 
@@ -2550,7 +2957,7 @@ function openExpenseForm(id) {
     var receivedValue = info.received > 0 ? info.received / 100 : '';
     values = Object.assign({}, expense, { sharedBy: splitNames(expense.sharedBy), amount: toCents(expense.amount) / 100, received: receivedValue });
     if (info.owed > 0) {
-      receivedHelp = '其他人應付給 ' + expense.payer + ' 共 ' + formatMoney(info.owed) + '。全部收到就填這個數字，還沒收到就留空。';
+      receivedHelp = t('其他人應付給 {payer} 共 {money}。全部收到就填這個數字，還沒收到就留空。', { payer: expense.payer, money: formatMoney(info.owed) });
     }
   } else {
     values = { date: todayString(), category: '餐飲', payer: members[0] || '', sharedBy: members };
@@ -2560,10 +2967,10 @@ function openExpenseForm(id) {
   openForm({
     title: expense ? '編輯費用' : '新增費用',
     values: values,
-    intro: linkedName ? '📍 這筆費用跟行程「' + esc(linkedName) + '」連在一起。刪除那個行程時，這筆費用也會一起刪除。' : '',
+    intro: linkedName ? t('📍 這筆費用跟行程「{name}」連在一起。刪除那個行程時，這筆費用也會一起刪除。', { name: esc(linkedName) }) : '',
     fields: [
       { key: 'title', label: '項目', type: 'text', required: true },
-      { key: 'amount', label: '金額（' + (trip.currency || '') + '）', type: 'number', required: true },
+      { key: 'amount', label: t('金額（{currency}）', { currency: trip.currency || '' }), type: 'number', required: true },
       { key: 'date', label: '日期', type: 'date' },
       { key: 'category', label: '分類', type: 'select', options: categoryOptions },
       { key: 'payer', label: '誰付款', type: 'select', options: payerOptions },
@@ -2664,11 +3071,15 @@ function refreshInBackground() {
       state.packing = data.packing;
       state.hasCalendar = !!data.hasCalendar;
       renderAll();
+      loadTranslations();
     }
   }).getData(state.tripId, true);
 }
 
 function start() {
+  LANG = readLanguage();
+  readSavedTranslations();
+  applyStaticText();
   initMap();
   setupPlanEvents();
 
@@ -2709,6 +3120,9 @@ function start() {
   });
   document.getElementById('btn-calendar').addEventListener('click', function () {
     openCalendarPanel();
+  });
+  document.getElementById('btn-lang').addEventListener('click', function () {
+    setLanguage(LANG === 'en' ? 'zh' : 'en');
   });
   document.getElementById('modal').addEventListener('click', function (event) {
     if (event.target.id === 'modal') closeForm();

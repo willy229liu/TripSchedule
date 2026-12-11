@@ -49,9 +49,15 @@ var PACKING_TEMPLATE = [
 ];
 
 // 打開網頁 app 時會執行這個函式
-function doGet() {
+function doGet(e) {
   // 打開網頁時就把資料放進網頁裡，不用等網頁打開後再跟伺服器要一次資料（快 1～2 秒）
   var template = HtmlService.createTemplateFromFile('Index');
+  // 網址加 ?lang=en 就打開英文版（分享給看不懂中文的朋友）
+  var lang = '';
+  if (e && e.parameter && (e.parameter.lang === 'en' || e.parameter.lang === 'zh')) {
+    lang = e.parameter.lang;
+  }
+  template.lang = lang;
   var json = '';
   try {
     json = JSON.stringify(getStartData());
@@ -61,8 +67,97 @@ function doGet() {
   // 把資料裡的小於符號換掉，避免資料裡的 HTML 標籤把網頁弄壞
   template.startData = json.replace(/</g, '\\u003c');
   return template.evaluate()
-    .setTitle('旅行規劃')
+    .setTitle(lang === 'en' ? 'Trip Planner' : '旅行規劃')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1');
+}
+
+// ---------- 英文版：翻譯行程內容 ----------
+
+// 用 Google 翻譯把行程內容（地點名稱、備註…）翻成英文
+// 回傳 { 原本的文字: 英文 }。翻過的放在快取 6 小時，不用每次重翻
+function translateTexts(texts) {
+  var cache = CacheService.getScriptCache();
+  var result = {};
+  var keys = [];
+  for (var i = 0; i < texts.length; i++) {
+    keys.push(translationKey(texts[i]));
+  }
+  var saved = cache.getAll(keys);
+  var todo = [];
+  for (var j = 0; j < texts.length; j++) {
+    if (saved[keys[j]] !== undefined) {
+      result[texts[j]] = saved[keys[j]];
+    } else {
+      todo.push(texts[j]);
+    }
+  }
+
+  // 分成幾批，每批最多約 4000 個字，一批只要叫一次 Google 翻譯
+  var chunks = [];
+  var chunk = [];
+  var size = 0;
+  for (var k = 0; k < todo.length; k++) {
+    var length = String(todo[k]).length;
+    if (chunk.length > 0 && size + length > 4000) {
+      chunks.push(chunk);
+      chunk = [];
+      size = 0;
+    }
+    chunk.push(todo[k]);
+    size = size + length + 1;
+  }
+  if (chunk.length > 0) chunks.push(chunk);
+
+  var toSave = {};
+  for (var c = 0; c < chunks.length; c++) {
+    var english = translateBatch(chunks[c]);
+    for (var m = 0; m < chunks[c].length; m++) {
+      result[chunks[c][m]] = english[m];
+      toSave[translationKey(chunks[c][m])] = english[m];
+    }
+  }
+  if (todo.length > 0) {
+    cache.putAll(toSave, 21600);
+  }
+  return result;
+}
+
+// 一批文字一行一個，一起翻；翻完的行數對不上的話，改成一個一個翻
+function translateBatch(texts) {
+  var lines = [];
+  for (var i = 0; i < texts.length; i++) {
+    lines.push(String(texts[i]).replace(/\s*\n\s*/g, ' '));
+  }
+  try {
+    var parts = LanguageApp.translate(lines.join('\n'), '', 'en').split('\n');
+    if (parts.length === lines.length) {
+      var list = [];
+      for (var j = 0; j < parts.length; j++) {
+        list.push(parts[j].trim());
+      }
+      return list;
+    }
+  } catch (e) {}
+
+  var single = [];
+  for (var k = 0; k < lines.length; k++) {
+    try {
+      single.push(LanguageApp.translate(lines[k], '', 'en'));
+    } catch (e) {
+      single.push(texts[k]);
+    }
+  }
+  return single;
+}
+
+// 快取的 key 不能太長，所以用文字算出一個短的代號
+function translationKey(text) {
+  text = String(text);
+  var hash = 0;
+  for (var i = 0; i < text.length; i++) {
+    hash = (hash * 31 + text.charCodeAt(i)) | 0;
+  }
+  return 'en_' + text.length + '_' + (hash >>> 0).toString(16);
 }
 
 // ---------- 讀取資料 ----------
@@ -443,8 +538,8 @@ function addPackingTemplate(tripId) {
 // ---------- 搜尋地點 ----------
 
 // 用 Google 內建的地理編碼服務找地點，不需要 API key
-function searchPlaces(query) {
-  var response = Maps.newGeocoder().setLanguage('zh-TW').geocode(query);
+function searchPlaces(query, lang) {
+  var response = Maps.newGeocoder().setLanguage(lang === 'en' ? 'en' : 'zh-TW').geocode(query);
   var list = [];
   if (response.status !== 'OK') {
     return list;
