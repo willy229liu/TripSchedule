@@ -52,12 +52,8 @@ var PACKING_TEMPLATE = [
 function doGet(e) {
   // 打開網頁時就把資料放進網頁裡，不用等網頁打開後再跟伺服器要一次資料（快 1～2 秒）
   var template = HtmlService.createTemplateFromFile('Index');
-  // 網址加 ?lang=en 就打開英文版（分享給看不懂中文的朋友）
-  var lang = '';
-  if (e && e.parameter && (e.parameter.lang === 'en' || e.parameter.lang === 'zh')) {
-    lang = e.parameter.lang;
-  }
-  template.lang = lang;
+  // 網址加 ?lang=en 就打開英文版（分享給看不懂中文的朋友）；網頁標題在這裡換，其他的在網頁裡換
+  var lang = (e && e.parameter && e.parameter.lang) || '';
   var json = '';
   try {
     json = JSON.stringify(getStartData());

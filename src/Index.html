@@ -456,7 +456,6 @@
   <div id="loading-bar"></div>
   <div id="toast"></div>
   <script id="start-data" type="application/json"><?!= startData ?></script>
-  <script id="url-lang" type="text/plain"><?= lang ?></script>
   <div id="sync-status"><span class="spinner"></span><span id="sync-status-text"></span></div>
 
 <script>
@@ -816,13 +815,10 @@ function applyStaticText() {
 }
 
 // 一開始用哪種語言：網址的 ?lang= 優先，再來是上次選的
+// （正式網站的網址參數要用 google.script.url 讀，在 start() 裡面）
 function readLanguage() {
-  var fromUrl = '';
-  var el = document.getElementById('url-lang');
-  if (el) fromUrl = el.textContent.trim();
   var match = location.search.match(/[?&]lang=(en|zh)/);
-  if (match) fromUrl = match[1];
-  if (fromUrl === 'en' || fromUrl === 'zh') return fromUrl;
+  if (match) return match[1];
   try {
     var saved = localStorage.getItem('lang');
     if (saved === 'en' || saved === 'zh') return saved;
@@ -3141,6 +3137,14 @@ function start() {
     refreshInBackground();
   } else {
     call('getData', [savedTripId], setData);
+  }
+
+  // 正式網站的網頁在 Google 的 iframe 裡，要這樣才讀得到網址上的 ?lang=en
+  if (google.script.url) {
+    google.script.url.getLocation(function (location) {
+      var lang = location.parameter ? location.parameter.lang : '';
+      if ((lang === 'en' || lang === 'zh') && lang !== LANG) setLanguage(lang);
+    });
   }
 
   // 每 60 秒自動更新一次，看到同行朋友的修改
