@@ -6,6 +6,10 @@
 - **電腦**：左邊是清單，右邊是地圖
 - **手機**：底部有分頁列（行程 / 地圖 / 費用 / 行李），表單從底部彈出
 
+想在自己的 Google 帳號上架一個，看下面的「[安裝](#安裝在你自己的-google-帳號上架一個)」。
+
+> **English:** A trip planner web app (itinerary, map, shared costs, packing list, Google Calendar sync) that runs free on Google Sheets + Apps Script. The interface has a Chinese/English switch (add `?lang=en` to the URL). To set up your own copy: create a blank Google Sheet → Extensions → Apps Script → paste `src/Code.gs`, add an HTML file named `Index` with `src/Index.html`, show and replace `appsscript.json` with `src/appsscript.json` (required for calendar sync) → Deploy → New deployment → Web app. The four data tabs are created automatically the first time you open the app. Or use [clasp](https://github.com/google/clasp): see “方式 B” below for the commands.
+
 ## 功能
 
 | 分頁 | 功能 |
@@ -34,7 +38,7 @@ dev/build-preview.py     產生本地預覽頁面
 
 ## 資料表格
 
-資料存在 Google Sheets「旅行規劃」裡，有四個分頁：
+資料存在你自己的 Google 試算表裡，有四個分頁。**不用自己建**：第一次打開網頁時，程式會自動建好這四個分頁、標題列和每一欄的格式。
 
 | 分頁 | 欄位 |
 |---|---|
@@ -48,18 +52,28 @@ dev/build-preview.py     產生本地預覽頁面
 - ID 欄是程式自動產生的，不要手動修改
 - 你可以直接在表格裡修改其他內容，網頁重新整理後就會看到
 
-## 部署步驟
+## 安裝（在你自己的 Google 帳號上架一個）
 
-### 1. 把程式碼放進 Apps Script
+每個人裝的都是自己的一份：資料存在你自己的 Google 試算表，網站跑在你自己的 Apps Script 上，跟別人的完全分開。不用付錢，也不用任何 API key。
 
-1. 打開 Google Sheets「旅行規劃」
+有兩種方式，選一種就好：
+
+| 方式 | 適合 | 需要 |
+|---|---|---|
+| A. 在網頁上複製貼上 | 不想裝任何東西 | 只要瀏覽器 |
+| B. 用 clasp 指令 | 會用終端機，之後想方便更新程式 | Node.js、git |
+
+### 方式 A：在網頁上複製貼上
+
+1. 打開 [Google 試算表](https://sheets.new)，建立一個新的空白試算表，名稱隨意（例如「旅行規劃」）
 2. 點選單 **擴充功能 → Apps Script**，會打開一個新分頁
 3. 左邊有一個 `程式碼.gs`（或 `Code.gs`）。把裡面的內容全部刪掉，貼上 `src/Code.gs` 的內容
 4. 點左邊「檔案」旁邊的 **＋ → HTML**，名稱輸入 `Index`（不用打 `.html`），把內容全部換成 `src/Index.html` 的內容
-5. （可選）點左邊的齒輪「專案設定」，勾選 **在編輯器中顯示「appsscript.json」資訊清單檔案**，回到編輯器，把 `appsscript.json` 的內容換成 `src/appsscript.json`
+5. **（必要）** 點左邊的齒輪「專案設定」，勾選 **在編輯器中顯示「appsscript.json」資訊清單檔案**，回到編輯器，把 `appsscript.json` 的內容換成 `src/appsscript.json`。這一步會打開 Google 日曆的進階服務，沒有它，日曆同步會失敗
 6. 按 **儲存**（Ctrl+S 或 Cmd+S）
+7. 接著做下面的「發佈成網頁 app」
 
-### 2. 發佈成網頁 app
+#### 發佈成網頁 app
 
 1. 右上角點 **部署 → 新增部署作業**
 2. 點「選取類型」旁邊的齒輪，選 **網頁應用程式**
@@ -67,12 +81,43 @@ dev/build-preview.py     產生本地預覽頁面
    - **執行身分**：我
    - **誰可以存取**：所有擁有 Google 帳戶的使用者（只想自己用就選「只有我自己」，並把 `src/appsscript.json` 的 `access` 改成 `MYSELF`）
 4. 按 **部署**
-5. 第一次會要求授權：選你的 Google 帳號。如果看到「Google 尚未驗證這個應用程式」，點 **進階 → 前往「…」（不安全）**。這是你自己寫的程式，所以 Google 沒有審核過，這是正常的
-6. 部署完成後會給你一個網址（`https://script.google.com/macros/s/.../exec`），打開就是 app
+5. 第一次會要求授權：選你的 Google 帳號。如果看到「Google 尚未驗證這個應用程式」，點 **進階 → 前往「…」（不安全）**。這是你自己架的程式，Google 沒有審核過，所以會出現這個提示，這是正常的
+6. 部署完成後會給你一個網址（`https://script.google.com/macros/s/.../exec`），打開就是 app。第一次打開會自動建好試算表的四個分頁，然後按「建立第一個旅行」開始用
 
-### 3. 在手機上使用
+### 方式 B：用 clasp 指令
 
-用手機瀏覽器打開上面的網址，然後：
+[clasp](https://github.com/google/clasp) 是 Google 的指令列工具，可以直接把 `src/` 裡的檔案上傳到 Apps Script。
+
+1. 安裝 Node.js，然後安裝 clasp（不需要 `sudo`）：
+   ```bash
+   npm install -g --prefix ~/.local @google/clasp
+   ```
+   （`~/.local/bin` 要在你的 PATH 裡）
+2. 打開 https://script.google.com/home/usersettings ，把 **Google Apps Script API** 打開
+3. 下載程式碼並登入 Google（會打開瀏覽器讓你授權）：
+   ```bash
+   git clone https://github.com/willy229liu/TripSchedule.git
+   cd TripSchedule
+   clasp login
+   ```
+4. 建立一個新的 Google 試算表和它的 Apps Script 專案（會在資料夾裡產生 `.clasp.json`）：
+   ```bash
+   clasp create --type sheets --title "旅行規劃" --rootDir src
+   ```
+5. 上一步可能會用預設的檔案蓋掉 `src/` 裡的檔案，先還原，再上傳：
+   ```bash
+   git checkout -- src && git clean -f src
+   clasp push --force
+   ```
+6. 發佈成網頁 app，會印出一個部署作業 ID（`AKfy...` 開頭）：
+   ```bash
+   clasp deploy -d "第一版"
+   ```
+7. 網址是 `https://script.google.com/macros/s/<部署作業 ID>/exec`。用你的 Google 帳號打開它，第一次會要求授權（看到「Google 尚未驗證這個應用程式」就點 **進階 → 前往「…」（不安全）**）。之後就可以把網址分享給同行的朋友
+
+### 在手機上使用
+
+用手機瀏覽器打開網址，然後：
 - **iPhone（Safari）**：按分享按鈕 → **加入主畫面**
 - **Android（Chrome）**：按右上角選單 → **加到主畫面**
 
@@ -95,7 +140,7 @@ dev/build-preview.py     產生本地預覽頁面
    ```bash
    clasp login
    ```
-4. 在專案資料夾建立 `.clasp.json`（已經在 `.gitignore` 裡，不會被 commit）。`scriptId` 在 Apps Script 編輯器的「專案設定」裡可以找到：
+4. 如果是用「方式 B」安裝的，已經有 `.clasp.json` 了，跳過這步。不然在專案資料夾建立 `.clasp.json`（已經在 `.gitignore` 裡，不會被 commit）。`scriptId` 在 Apps Script 編輯器的「專案設定」裡可以找到：
    ```json
    { "scriptId": "你的 scriptId", "rootDir": "src" }
    ```
@@ -171,3 +216,7 @@ python3 -m http.server 8000 --directory dev
 - 為了打開得快，資料會放在 Apps Script 的快取裡。在 app 裡存檔會馬上更新快取；直接在試算表裡改的話，網頁打開後幾秒內（或每 60 秒的自動更新）才會看到
 - 沒有離線模式，需要網路
 - 費用只支援一種貨幣（每個旅行設定一種）
+
+## 授權
+
+[MIT License](LICENSE)：可以自由使用、修改和分享，只要保留原本的版權聲明。

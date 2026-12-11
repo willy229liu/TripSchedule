@@ -1,6 +1,8 @@
 // 旅行規劃 App 的後端（Google Apps Script）
 // 資料都存在這個 Google Sheets 的四個分頁裡。
 // 每個分頁的欄位順序要跟下面 fields 的順序一樣。
+// 分頁不存在的話（例如全新的空白試算表），程式會自動建立，標題用 headers，每一欄的格式用 formats。
+// formats：'@' 純文字、'yyyy-mm-dd' 日期、'hh:mm' 時間、'' 不設定
 
 // 下面這行讓程式只能存取「這一個」表格，不能存取你 Google Drive 裡的其他表格
 /** @OnlyCurrentDoc */
@@ -8,19 +10,27 @@
 var TABLES = {
   trips: {
     sheet: '旅行',
-    fields: ['id', 'name', 'start', 'end', 'members', 'currency', 'timeZone']
+    fields: ['id', 'name', 'start', 'end', 'members', 'currency', 'timeZone'],
+    headers: ['ID', '名稱', '開始日期', '結束日期', '成員', '貨幣', '時區'],
+    formats: ['@', '@', 'yyyy-mm-dd', 'yyyy-mm-dd', '@', '@', '@']
   },
   places: {
     sheet: '地點',
-    fields: ['id', 'tripId', 'name', 'address', 'lat', 'lng', 'category', 'date', 'order', 'time', 'note', 'linkId', 'endTime']
+    fields: ['id', 'tripId', 'name', 'address', 'lat', 'lng', 'category', 'date', 'order', 'time', 'note', 'linkId', 'endTime'],
+    headers: ['ID', '旅行ID', '名稱', '地址', '緯度', '經度', '分類', '日期', '順序', '時間', '備註', '交通連結', '結束時間'],
+    formats: ['@', '@', '@', '@', '0.000000', '0.000000', '@', 'yyyy-mm-dd', '0', 'hh:mm', '@', '@', 'hh:mm']
   },
   expenses: {
     sheet: '費用',
-    fields: ['id', 'tripId', 'date', 'title', 'category', 'amount', 'payer', 'sharedBy', 'received', 'placeLink']
+    fields: ['id', 'tripId', 'date', 'title', 'category', 'amount', 'payer', 'sharedBy', 'received', 'placeLink'],
+    headers: ['ID', '旅行ID', '日期', '項目', '分類', '金額', '付款人', '分攤人', '已收金額', '地點連結'],
+    formats: ['@', '@', 'yyyy-mm-dd', '@', '@', '#,##0.00', '@', '@', '#,##0.00', '@']
   },
   packing: {
     sheet: '行李',
-    fields: ['id', 'tripId', 'category', 'item', 'owner', 'done']
+    fields: ['id', 'tripId', 'category', 'item', 'owner', 'done'],
+    headers: ['ID', '旅行ID', '分類', '物品', '負責人', '已準備'],
+    formats: ['@', '@', '@', '@', '@', '']
   }
 };
 
@@ -162,7 +172,32 @@ function getSheet(tableName) {
   var sheetName = TABLES[tableName].sheet;
   var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(sheetName);
   if (!sheet) {
-    throw new Error('找不到分頁：' + sheetName);
+    sheet = createTableSheet(tableName);
+  }
+  return sheet;
+}
+
+// 建立一個新分頁：第一列是標題，下面每一欄先設好格式
+// （不設的話，Google 會把 2027-01-05 或 09:00 照你的地區設定改成別的樣子）
+function createTableSheet(tableName) {
+  var table = TABLES[tableName];
+  var spreadsheet = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet;
+  try {
+    sheet = spreadsheet.insertSheet(table.sheet);
+  } catch (e) {
+    // 同時有兩個人打開網頁，另一個人剛好先建好了
+    sheet = spreadsheet.getSheetByName(table.sheet);
+    if (sheet) return sheet;
+    throw e;
+  }
+  sheet.getRange(1, 1, 1, table.headers.length).setValues([table.headers]).setFontWeight('bold');
+  sheet.setFrozenRows(1);
+  var rowCount = sheet.getMaxRows() - 1;
+  for (var i = 0; i < table.formats.length; i++) {
+    if (table.formats[i] !== '') {
+      sheet.getRange(2, i + 1, rowCount, 1).setNumberFormat(table.formats[i]);
+    }
   }
   return sheet;
 }

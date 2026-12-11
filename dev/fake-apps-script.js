@@ -54,6 +54,12 @@
     data = sampleData();
   }
 
+  // 模擬全新的空白試算表（一個分頁都沒有），在 Console 輸入 emptySpreadsheet() 再重新整理
+  window.emptySpreadsheet = function () {
+    data = {};
+    persist();
+  };
+
   function persist() {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
   }
@@ -93,6 +99,8 @@
     }
     return result;
   };
+  FakeRange.prototype.setFontWeight = function () { return this; };
+  FakeRange.prototype.setNumberFormat = function () { return this; };
   FakeRange.prototype.getDisplayValue = function () {
     return this.getDisplayValues()[0][0];
   };
@@ -100,6 +108,7 @@
     var rows = data[this.sheet.name];
     for (var r = 0; r < values.length; r++) {
       var index = this.row - 2 + r;
+      if (index < 0) continue; // 第一列是標題，不存
       while (rows.length <= index) rows.push([]);
       for (var c = 0; c < values[r].length; c++) {
         rows[index][this.column - 1 + c] = values[r][c];
@@ -117,6 +126,8 @@
   FakeSheet.prototype.getRange = function (row, column, numRows, numColumns) {
     return new FakeRange(this, row, column, numRows, numColumns);
   };
+  FakeSheet.prototype.setFrozenRows = function () {};
+  FakeSheet.prototype.getMaxRows = function () { return 1000; };
   FakeSheet.prototype.appendRow = function (values) {
     data[this.name].push(values.slice());
     persist();
@@ -131,6 +142,12 @@
       return {
         getSheetByName: function (name) {
           return data[name] ? new FakeSheet(name) : null;
+        },
+        insertSheet: function (name) {
+          if (data[name]) throw new Error('已經有這個分頁：' + name);
+          data[name] = [];
+          persist();
+          return new FakeSheet(name);
         }
       };
     }
