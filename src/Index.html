@@ -914,11 +914,32 @@ function openAskCard(id) {
   renderAskCard();
 
   var texts = [];
-  if (hasChinese(place.name)) texts.push(place.name);
+  if (hasChinese(place.name) && localNameOf(place.name) === '') texts.push(place.name);
   if (hasChinese(place.address)) texts.push(place.address);
   for (var i = 0; i < ASK_LANGUAGES.length; i++) {
     loadAskTexts(texts, ASK_LANGUAGES[i].code);
   }
+}
+
+// 中文地名後面的括號裡如果已經有英文或西文，就直接用括號裡的字，不用翻
+// 例如「巴爾博亞公園 (Balboa Park)」→「Balboa Park」
+// 括號裡的中文會去掉；只有機場代號（例如 (ORD)）不算，還是用翻譯
+function localNameOf(name) {
+  if (!hasChinese(name)) return '';
+  var groups = String(name).match(/[(（][^()（）]*[)）]/g);
+  if (!groups) return '';
+  for (var i = groups.length - 1; i >= 0; i--) {
+    var inside = groups[i].slice(1, -1);
+    var parts = inside.split('/');
+    var kept = [];
+    for (var j = 0; j < parts.length; j++) {
+      var part = parts[j].trim();
+      if (part !== '' && !hasChinese(part)) kept.push(part);
+    }
+    var result = kept.join(' / ');
+    if (result !== '' && !/^[A-Z0-9]{2,4}$/.test(result)) return result;
+  }
+  return '';
 }
 
 // 叫 Google 翻譯翻還沒翻過的文字，翻好就重畫卡片
@@ -954,7 +975,7 @@ function renderAskCard() {
   html += '<div class="muted">' + t('拿給當地人看。') + '</div>';
   for (var i = 0; i < ASK_LANGUAGES.length; i++) {
     var language = ASK_LANGUAGES[i];
-    var name = askText(place.name, language.code);
+    var name = localNameOf(place.name) || askText(place.name, language.code);
     var address = askText(place.address, language.code);
     html += '<div class="ask-block">';
     html += '<div class="ask-lang">' + language.title + '</div>';
