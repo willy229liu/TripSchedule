@@ -320,11 +320,11 @@
 
   // 本地預覽沒有 Google 翻譯：每一行前面加「EN:」假裝翻好了
   window.LanguageApp = {
-    translate: function (text) {
+    translate: function (text, from, to) {
       var lines = String(text).split('\n');
       var result = [];
       for (var i = 0; i < lines.length; i++) {
-        result.push('EN: ' + lines[i]);
+        result.push(String(to).toUpperCase() + ': ' + lines[i]);
       }
       return result.join('\n');
     }

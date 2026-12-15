@@ -298,6 +298,13 @@
     .checks { display: flex; flex-wrap: wrap; gap: 6px; }
     .checks label { display: flex; align-items: center; gap: 4px; border: 1px solid #d1d5db; border-radius: 16px; padding: 5px 10px; }
     .modal-buttons { display: flex; gap: 8px; margin-top: 14px; }
+    .ask-block { border: 1px solid #e5e7eb; border-radius: 12px; padding: 12px; margin-top: 10px; }
+    .ask-lang { font-size: 12px; color: #6b7280; margin-bottom: 4px; }
+    .ask-phrase { font-size: 20px; font-weight: bold; margin-bottom: 6px; }
+    .ask-name { font-size: 24px; font-weight: bold; color: #2b6cb0; }
+    .ask-address { font-size: 16px; margin-top: 4px; }
+    .ask-buttons { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+    .ask-buttons a { text-decoration: none; }
 
     /* 同步日曆時的提示 */
     #sync-status {
@@ -559,6 +566,15 @@ var EN = {
   '第 {n} 天 · 候補行程': 'Day {n} · optional stop',
   '第 {n} 天 · 第 {stop} 站': 'Day {n} · stop {stop}',
   '在 Google Maps 開啟': 'Open in Google Maps',
+  '問路': 'Ask the way',
+  '🗣 問路卡': '🗣 Ask-the-way card',
+  '拿給當地人看，或按「唸出來」。': 'Show this to a local, or press “Speak”.',
+  '翻譯中…': 'Translating…',
+  '🔊 唸出來': '🔊 Speak',
+  '用 Google 翻譯開啟': 'Open in Google Translate',
+  '這個瀏覽器不能唸，請改用 Google 翻譯。': 'This browser cannot speak. Please use Google Translate.',
+  '翻譯失敗，請稍後再試。': 'Translation failed. Please try again later.',
+  '中文': 'Chinese',
   '這個地點沒有座標，地圖上看不到': 'This place has no location, so it is not on the map',
 
   // 分類（存在試算表裡的還是中文，只有顯示時換成英文）
@@ -882,6 +898,112 @@ function loadTranslations() {
       for (var b = 0; b < texts.length; b++) delete translating[texts[b]];
     })
     .translateTexts(texts);
+}
+
+// ---------- 問路卡：把地點翻成西文和英文，拿給當地人看 ----------
+
+var ASK_LANGUAGES = [
+  { code: 'es', title: 'Español', voice: 'es-MX', phrase: 'Disculpe, ¿cómo llego a este lugar?' },
+  { code: 'en', title: 'English', voice: 'en-US', phrase: 'Excuse me, how do I get to this place?' }
+];
+var askTranslations = { es: {}, en: {} };
+var askPlace = null;
+
+function openAskCard(id) {
+  var place = findById(state.places, id);
+  if (!place) return;
+  askPlace = place;
+  if (map) map.closePopup();
+  renderAskCard();
+
+  var texts = [];
+  if (hasChinese(place.name)) texts.push(place.name);
+  if (hasChinese(place.address)) texts.push(place.address);
+  for (var i = 0; i < ASK_LANGUAGES.length; i++) {
+    loadAskTexts(texts, ASK_LANGUAGES[i].code);
+  }
+}
+
+// 叫 Google 翻譯翻還沒翻過的文字，翻好就重畫卡片
+function loadAskTexts(texts, code) {
+  var todo = [];
+  for (var i = 0; i < texts.length; i++) {
+    if (askTranslations[code][texts[i]] === undefined) todo.push(texts[i]);
+  }
+  if (todo.length === 0) return;
+  google.script.run
+    .withSuccessHandler(function (result) {
+      for (var text in result) askTranslations[code][text] = result[text];
+      renderAskCard();
+    })
+    .withFailureHandler(function () {
+      toast(t('翻譯失敗，請稍後再試。'));
+    })
+    .translateTexts(todo, code);
+}
+
+// 已經是英文/西文的字就直接用；還沒翻好就回傳 null
+function askText(text, code) {
+  if (!text) return '';
+  if (!hasChinese(text)) return text;
+  var done = askTranslations[code][text];
+  if (done === undefined) return null;
+  return done;
+}
+
+function renderAskCard() {
+  var place = askPlace;
+  var html = '<h2>' + t('🗣 問路卡') + '</h2>';
+  html += '<div class="muted">' + t('拿給當地人看，或按「唸出來」。') + '</div>';
+  for (var i = 0; i < ASK_LANGUAGES.length; i++) {
+    var language = ASK_LANGUAGES[i];
+    var name = askText(place.name, language.code);
+    var address = askText(place.address, language.code);
+    html += '<div class="ask-block">';
+    html += '<div class="ask-lang">' + language.title + '</div>';
+    html += '<div class="ask-phrase">' + esc(language.phrase) + '</div>';
+    html += '<div class="ask-name">' + esc(name === null ? t('翻譯中…') : name) + '</div>';
+    if (place.address) {
+      html += '<div class="ask-address">' + esc(address === null ? t('翻譯中…') : address) + '</div>';
+    }
+    html += '<div class="ask-buttons">';
+    html += '<button class="btn small" onclick="speakAsk(' + i + ')">' + t('🔊 唸出來') + '</button>';
+    html += '<a class="btn small" target="_blank" href="' + esc(googleTranslateUrl(place, language.code)) + '">' + t('用 Google 翻譯開啟') + '</a>';
+    html += '</div></div>';
+  }
+  html += '<div class="muted" style="margin-top:10px">' + t('中文') + '：' + esc(place.name);
+  if (place.address) html += ' · ' + esc(place.address);
+  html += '</div>';
+  html += '<div class="modal-buttons"><button class="btn primary" onclick="closeForm()">' + t('好') + '</button></div>';
+
+  document.getElementById('modal-sheet').innerHTML = html;
+  document.getElementById('modal').classList.add('show');
+}
+
+// 用中文問句打開 Google 翻譯，那邊可以聽 Google 的發音
+function googleTranslateUrl(place, code) {
+  var text = '請問怎麼去「' + place.name + '」？';
+  if (place.address) text = text + '\n' + place.address;
+  return 'https://translate.google.com/?sl=zh-TW&tl=' + code + '&op=translate&text=' + encodeURIComponent(text);
+}
+
+// 用手機/瀏覽器內建的聲音唸出問句、地名和地址
+function speakAsk(index) {
+  var language = ASK_LANGUAGES[index];
+  if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) {
+    toast(t('這個瀏覽器不能唸，請改用 Google 翻譯。'));
+    return;
+  }
+  var parts = [language.phrase];
+  var name = askText(askPlace.name, language.code);
+  var address = askText(askPlace.address, language.code);
+  if (name) parts.push(name);
+  if (address) parts.push(address);
+  var speech = new SpeechSynthesisUtterance(parts.join('. '));
+  speech.lang = language.voice;
+  speech.rate = 0.9;
+  window.speechSynthesis.cancel();
+  window.speechSynthesis.speak(speech);
 }
 
 var map = null;
@@ -1343,6 +1465,7 @@ function renderPlaceCard(place, number, color) {
   html += '<div class="info"><div class="name">' + linkMark + esc(tr(place.name)) + '</div>';
   html += '<div class="meta">' + esc(meta.join(' · ')) + '</div></div>';
   html += '<div class="actions">';
+  html += '<button data-act="ask" title="' + t('問路') + '">🗣</button>';
   html += '<button data-act="edit" title="' + t('編輯') + '">✎</button>';
   html += '</div></div>';
   return html;
@@ -1385,6 +1508,7 @@ function setupPlanEvents() {
       var id = card.getAttribute('data-id');
       var act = actionButton.getAttribute('data-act');
       if (act === 'edit') openPlaceForm(findById(state.places, id));
+      if (act === 'ask') openAskCard(id);
       return;
     }
     if (card) {
@@ -1559,6 +1683,7 @@ function renderMap() {
       if (place.time) popup += '<br>' + esc(timeLabel(place));
       if (place.address) popup += '<br><span style="color:#6b7280">' + esc(tr(place.address)) + '</span>';
       popup += '<br><a target="_blank" href="https://www.google.com/maps/search/?api=1&query=' + latlng[0] + ',' + latlng[1] + '">' + t('在 Google Maps 開啟') + '</a>';
+      popup += ' · <a href="#" onclick="openAskCard(\'' + esc(place.id) + '\'); return false;">' + t('問路') + '</a>';
       marker.bindPopup(popup);
       markers[place.id] = marker;
       if (date !== '' && !candidate) line.push(latlng);

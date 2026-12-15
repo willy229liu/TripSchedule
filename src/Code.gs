@@ -80,13 +80,15 @@ function doGet(e) {
 // ---------- 英文版：翻譯行程內容 ----------
 
 // 用 Google 翻譯把行程內容（地點名稱、備註…）翻成英文
-// 回傳 { 原本的文字: 英文 }。翻過的放在快取 6 小時，不用每次重翻
-function translateTexts(texts) {
+// target 可以是 'en'（英文，預設）或 'es'（西班牙文，問路卡用）
+// 回傳 { 原本的文字: 翻好的文字 }。翻過的放在快取 6 小時，不用每次重翻
+function translateTexts(texts, target) {
+  if (target !== 'es') target = 'en';
   var cache = CacheService.getScriptCache();
   var result = {};
   var keys = [];
   for (var i = 0; i < texts.length; i++) {
-    keys.push(translationKey(texts[i]));
+    keys.push(translationKey(texts[i], target));
   }
   var saved = cache.getAll(keys);
   var todo = [];
@@ -116,10 +118,10 @@ function translateTexts(texts) {
 
   var toSave = {};
   for (var c = 0; c < chunks.length; c++) {
-    var english = translateBatch(chunks[c]);
+    var english = translateBatch(chunks[c], target);
     for (var m = 0; m < chunks[c].length; m++) {
       result[chunks[c][m]] = english[m];
-      toSave[translationKey(chunks[c][m])] = english[m];
+      toSave[translationKey(chunks[c][m], target)] = english[m];
     }
   }
   if (todo.length > 0) {
@@ -129,13 +131,13 @@ function translateTexts(texts) {
 }
 
 // 一批文字一行一個，一起翻；翻完的行數對不上的話，改成一個一個翻
-function translateBatch(texts) {
+function translateBatch(texts, target) {
   var lines = [];
   for (var i = 0; i < texts.length; i++) {
     lines.push(String(texts[i]).replace(/\s*\n\s*/g, ' '));
   }
   try {
-    var parts = LanguageApp.translate(lines.join('\n'), '', 'en').split('\n');
+    var parts = LanguageApp.translate(lines.join('\n'), '', target).split('\n');
     if (parts.length === lines.length) {
       var list = [];
       for (var j = 0; j < parts.length; j++) {
@@ -148,7 +150,7 @@ function translateBatch(texts) {
   var single = [];
   for (var k = 0; k < lines.length; k++) {
     try {
-      single.push(LanguageApp.translate(lines[k], '', 'en'));
+      single.push(LanguageApp.translate(lines[k], '', target));
     } catch (e) {
       single.push(texts[k]);
     }
@@ -157,13 +159,13 @@ function translateBatch(texts) {
 }
 
 // 快取的 key 不能太長，所以用文字算出一個短的代號
-function translationKey(text) {
+function translationKey(text, target) {
   text = String(text);
   var hash = 0;
   for (var i = 0; i < text.length; i++) {
     hash = (hash * 31 + text.charCodeAt(i)) | 0;
   }
-  return 'en_' + text.length + '_' + (hash >>> 0).toString(16);
+  return target + '_' + text.length + '_' + (hash >>> 0).toString(16);
 }
 
 // ---------- 讀取資料 ----------
