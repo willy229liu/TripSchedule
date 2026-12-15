@@ -300,7 +300,6 @@
     .modal-buttons { display: flex; gap: 8px; margin-top: 14px; }
     .ask-block { border: 1px solid #e5e7eb; border-radius: 12px; padding: 12px; margin-top: 10px; }
     .ask-lang { font-size: 12px; color: #6b7280; margin-bottom: 4px; }
-    .ask-phrase { font-size: 20px; font-weight: bold; margin-bottom: 6px; }
     .ask-name { font-size: 24px; font-weight: bold; color: #2b6cb0; }
     .ask-address { font-size: 16px; margin-top: 4px; }
     .ask-buttons { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
@@ -901,8 +900,8 @@ function loadTranslations() {
 // ---------- 問路卡：把地點翻成西文和英文，拿給當地人看 ----------
 
 var ASK_LANGUAGES = [
-  { code: 'es', title: 'Español', phrase: 'Disculpe, ¿cómo llego a este lugar?' },
-  { code: 'en', title: 'English', phrase: 'Excuse me, how do I get to this place?' }
+  { code: 'es', title: 'Español' },
+  { code: 'en', title: 'English' }
 ];
 var askTranslations = { es: {}, en: {} };
 var askPlace = null;
@@ -959,7 +958,6 @@ function renderAskCard() {
     var address = askText(place.address, language.code);
     html += '<div class="ask-block">';
     html += '<div class="ask-lang">' + language.title + '</div>';
-    html += '<div class="ask-phrase">' + esc(language.phrase) + '</div>';
     html += '<div class="ask-name">' + esc(name === null ? t('翻譯中…') : name) + '</div>';
     if (place.address) {
       html += '<div class="ask-address">' + esc(address === null ? t('翻譯中…') : address) + '</div>';
@@ -977,9 +975,9 @@ function renderAskCard() {
   document.getElementById('modal').classList.add('show');
 }
 
-// 用中文問句打開 Google 翻譯，可以對照或改字
+// 用中文地名和地址打開 Google 翻譯，可以對照或改字
 function googleTranslateUrl(place, code) {
-  var text = '請問怎麼去「' + place.name + '」？';
+  var text = place.name;
   if (place.address) text = text + '\n' + place.address;
   return 'https://translate.google.com/?sl=zh-TW&tl=' + code + '&op=translate&text=' + encodeURIComponent(text);
 }
