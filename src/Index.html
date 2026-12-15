@@ -567,7 +567,7 @@ var EN = {
   '第 {n} 天 · 第 {stop} 站': 'Day {n} · stop {stop}',
   '在 Google Maps 開啟': 'Open in Google Maps',
   '問路': 'Ask the way',
-  '🗣 問路卡': '🗣 Ask-the-way card',
+  '👁 問路卡': '👁 Ask-the-way card',
   '拿給當地人看。': 'Show this to a local.',
   '翻譯中…': 'Translating…',
   '用 Google 翻譯開啟': 'Open in Google Translate',
@@ -951,7 +951,7 @@ function askText(text, code) {
 
 function renderAskCard() {
   var place = askPlace;
-  var html = '<h2>' + t('🗣 問路卡') + '</h2>';
+  var html = '<h2>' + t('👁 問路卡') + '</h2>';
   html += '<div class="muted">' + t('拿給當地人看。') + '</div>';
   for (var i = 0; i < ASK_LANGUAGES.length; i++) {
     var language = ASK_LANGUAGES[i];
@@ -1443,7 +1443,7 @@ function renderPlaceCard(place, number, color) {
   html += '<div class="info"><div class="name">' + linkMark + esc(tr(place.name)) + '</div>';
   html += '<div class="meta">' + esc(meta.join(' · ')) + '</div></div>';
   html += '<div class="actions">';
-  html += '<button data-act="ask" title="' + t('問路') + '">🗣</button>';
+  html += '<button data-act="ask" title="' + t('問路') + '">👁</button>';
   html += '<button data-act="edit" title="' + t('編輯') + '">✎</button>';
   html += '</div></div>';
   return html;
