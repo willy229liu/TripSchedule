@@ -835,9 +835,10 @@ function createPlaceEvent(calendarId, place, timeZone) {
   // 沒填時間的一般地點是候補行程
   if (!place.time && !place.linkId && place.category !== '住宿') event.summary = '候補：' + place.name;
   if (place.time) {
-    // 有結束時間就用它；沒有的話預設 1 小時
+    // 有結束時間就用它（例如租車 10:00–10:35）；沒有的話預設 1 小時
+    // 一組交通（起點→終點）不會走到這裡，它用 createGroupEvent
     var end = addMinutes(place.date, place.time, 60);
-    if (place.endTime && place.endTime > place.time && place.category !== '交通') end = { date: place.date, time: place.endTime };
+    if (place.endTime && place.endTime > place.time) end = { date: place.date, time: place.endTime };
     event.start = localTime(place.date, place.time, timeZone);
     event.end = localTime(end.date, end.time, timeZone);
   } else {

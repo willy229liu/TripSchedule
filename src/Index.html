@@ -1078,6 +1078,7 @@ function call(functionName, args, onDone) {
 // 這次呼叫有沒有改到行程（地點或旅行）？有的話日曆要重新同步
 function changesSchedule(functionName, args) {
   if (functionName === 'savePlaceOrder') return true;
+  if (functionName === 'replaceGroup') return true; // 編輯已經存在的交通或住宿
   if (functionName === 'saveItem' || functionName === 'saveItems' || functionName === 'deleteItem') {
     return args[0] === 'places' || args[0] === 'trips';
   }
@@ -1279,10 +1280,16 @@ function isHotelNight(place) {
   return place.category === '住宿' && String(place.note || '').indexOf('退房') !== 0;
 }
 
+// 一組交通（有起點和終點兩站，例如航班）的其中一站：時間看起點和終點，不用結束時間
+// 只有一站的交通（例如租車、還車）可以有結束時間
+function isGroupTransport(place) {
+  return place.category === '交通' && groupOf(place).length > 1;
+}
+
 // 卡片和地圖上顯示的時間
 function timeLabel(place) {
   if (isHotelNight(place)) return t('最早入住 {time}', { time: place.time });
-  if (place.endTime && place.category !== '交通') return place.time + '–' + place.endTime;
+  if (place.endTime && !isGroupTransport(place)) return place.time + '–' + place.endTime;
   return place.time;
 }
 
@@ -2518,7 +2525,7 @@ function openPlaceForm(place) {
       { key: 'note', label: '備註', type: 'textarea' }
     ].concat(costFields()),
     onSave: function (v) {
-      if (v.category === '交通') v.endTime = ''; // 交通不用結束時間
+      if (v.category === '交通' && group.length > 1) v.endTime = ''; // 一組交通不用結束時間
       if (costError(v)) return costError(v);
       if (v.endTime && !v.time) return '要先填開始時間，才能填結束時間';
       if (v.endTime && v.endTime <= v.time) return '結束時間要比開始時間晚';
@@ -2548,18 +2555,19 @@ function openPlaceForm(place) {
       call('deleteItem', ['places', place.id, state.tripId], setData);
     } : null
   });
-  setupEndTimeField();
+  setupEndTimeField(group.length > 1);
   setupCostFields();
 }
 
-// 分類是「交通」時，隱藏並清空「結束時間」（交通用起點和終點兩站，不需要結束時間）
-function setupEndTimeField() {
+// 一組交通（起點和終點兩站）的其中一站，分類是「交通」時，隱藏並清空「結束時間」
+// 只有一站的交通（例如租車）還是可以填結束時間
+function setupEndTimeField(inGroup) {
   var category = document.querySelector('#modal-sheet [name="category"]');
   var endTime = document.querySelector('#modal-sheet [name="endTime"]');
   if (!category || !endTime) return;
   var box = endTime.closest('.field');
   function update() {
-    if (category.value === '交通') {
+    if (category.value === '交通' && inGroup) {
       endTime.value = '';
       box.style.display = 'none';
     } else {
