@@ -169,7 +169,7 @@
     .day-head .title { font-weight: 700; }
     .day-head .date { color: #6b7280; font-size: 13px; }
     .day-head .today-badge { background: #2b6cb0; color: #fff; font-size: 12px; border-radius: 10px; padding: 1px 8px; }
-    .past-head { font-size: 13px; color: #6b7280; margin: 20px 4px 8px; padding-top: 10px; border-top: 1px dashed #d1d5db; }
+    .past-head { display: block; width: 100%; text-align: left; font: inherit; font-size: 13px; color: #4b5563; background: #f3f4f6; border: 1px solid #e5e7eb; border-radius: 8px; padding: 10px 12px; margin: 20px 0 10px; cursor: pointer; }
     .day-head .weather { font-size: 13px; color: #374151; margin-left: auto; white-space: nowrap; }
     .day-head a { font-size: 13px; color: #2b6cb0; text-decoration: none; white-space: nowrap; }
 
@@ -476,6 +476,7 @@ var state = {
   packing: [],
   tab: 'plan',
   selectedDay: null,   // null = 沒有選；'' = 未安排；'2027-01-05' = 某一天
+  showPastDays: false, // 「已經過去的日子」有沒有打開（預設收起來）
   focusId: '',
   searchResults: [],
   weather: {},      // 每天的天氣文字
@@ -558,7 +559,7 @@ var EN = {
   '🛏 今晚住宿': '🛏 Tonight’s hotel',
   '候補行程（沒填時間，有空再去）': 'Optional stops (no time set, go if there is time)',
   '今天': 'Today',
-  '已經過去的日子': 'Past days',
+  '已經過去的日子（{n} 天）': 'Past days ({n})',
   '候': '?',
   '最早入住 {time}': 'Check-in from {time}',
   '請先建立一個旅行': 'Please create a trip first',
@@ -1417,9 +1418,16 @@ function renderPlan() {
     }
     html += renderDayBlock('', t('未安排的地點'), '', '');
     if (days[0] < today) {
-      html += '<div class="past-head">' + t('已經過去的日子') + '</div>';
-      for (var k = 0; k < days.length; k++) {
-        if (days[k] < today) html += renderTripDay(days, k);
+      var pastCount = 0;
+      for (var p = 0; p < days.length; p++) {
+        if (days[p] < today) pastCount++;
+      }
+      var arrow = state.showPastDays ? '▼ ' : '▶ ';
+      html += '<button type="button" class="past-head" onclick="togglePastDays()">' + arrow + t('已經過去的日子（{n} 天）', { n: pastCount }) + '</button>';
+      if (state.showPastDays) {
+        for (var k = 0; k < days.length; k++) {
+          if (days[k] < today) html += renderTripDay(days, k);
+        }
       }
     }
   }
@@ -1430,6 +1438,12 @@ function renderPlan() {
     targetText = t('新地點會加到：第 {n} 天（點日期標題可以切換）', { n: days.indexOf(state.selectedDay) + 1 });
   }
   document.getElementById('add-target').textContent = targetText;
+}
+
+// 點「已經過去的日子」打開或收起
+function togglePastDays() {
+  state.showPastDays = !state.showPastDays;
+  renderPlan();
 }
 
 // 旅行的第 i 天（從 0 開始算）
