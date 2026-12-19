@@ -1405,14 +1405,15 @@ function renderPlan() {
   var days = listDays(trip);
   var today = todayString();
   var html = '';
-  if (days.indexOf(today) === -1) {
-    // 還沒出發或已經回來：照日期順序排
+  if (days.length === 0 || days[0] > today) {
+    // 還沒出發：照日期順序排
     html += renderDayBlock('', t('未安排的地點'), '', '');
     for (var i = 0; i < days.length; i++) {
       html += renderTripDay(days, i);
     }
   } else {
-    // 旅行中：今天和之後的日子放最前面，再來是未安排的地點，已經過去的日子放最下面
+    // 旅行中或已經結束：今天和之後的日子放最前面，再來是未安排的地點，
+    // 已經過去的日子收在最下面（旅行結束後，每一天都算過去的日子）
     for (var j = 0; j < days.length; j++) {
       if (days[j] >= today) html += renderTripDay(days, j);
     }
