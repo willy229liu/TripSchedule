@@ -398,6 +398,20 @@
     get: function () { return makeRunner(null, null); }
   });
 
+  // 模擬讀和改網址後面的 #…
+  window.google.script.url = {
+    getLocation: function (callback) {
+      setTimeout(function () {
+        callback({ parameter: {}, hash: window.location.hash.slice(1) });
+      }, 100);
+    }
+  };
+  window.google.script.history = {
+    replace: function (state, params, hash) {
+      window.history.replaceState(state, '', '#' + hash);
+    }
+  };
+
   window.resetFakeData = function () {
     localStorage.removeItem(STORAGE_KEY);
     location.reload();
