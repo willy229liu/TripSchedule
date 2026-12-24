@@ -1129,6 +1129,7 @@ function runSync(functionName, args, onDone, onFail) {
 
 // 改完行程後等 5 秒（讓你連續改好幾個），再在背景同步到 Google 日曆
 var calendarTimer = null;
+var calendarSyncFailed = false; // 自動同步失敗過，就不要每 60 秒一直重試
 function scheduleCalendarSync() {
   if (!state.hasCalendar || !state.tripId) return;
   if (calendarTimer) clearTimeout(calendarTimer);
@@ -1136,9 +1137,10 @@ function scheduleCalendarSync() {
   showSyncStatus(t('📅 幾秒後同步到 Google 日曆'), true);
   calendarTimer = setTimeout(function () {
     calendarTimer = null;
-    runSync('syncCalendar', [tripId], function () {
-      toast(t('📅 已自動同步到 Google 日曆'));
+    runSync('syncCalendar', [tripId, true], function (result) {
+      if (!result.skipped) toast(t('📅 已自動同步到 Google 日曆'));
     }, function (error) {
+      calendarSyncFailed = true;
       toast(t('日曆自動同步失敗：') + error.message);
     });
   }, 5000);
@@ -3295,8 +3297,18 @@ function refreshInBackground() {
       state.hasCalendar = !!data.hasCalendar;
       renderAll();
       loadTranslations();
+      // 有人直接改了試算表，日曆還是舊的：自動同步
+      if (data.calendarOld && !calendarSyncFailed && !calendarTimer && calendarSyncRunning === 0) {
+        scheduleCalendarSync();
+      }
     }
   }).getData(state.tripId, true);
+}
+
+// 沒有在填表單、拖曳或存檔時，才在背景更新
+function autoRefresh() {
+  if (formState || dragId || state.busyCount > 0 || document.hidden) return;
+  refreshInBackground();
 }
 
 function start() {
@@ -3381,10 +3393,9 @@ function start() {
   }
 
   // 每 60 秒自動更新一次，看到同行朋友的修改
-  setInterval(function () {
-    if (formState || dragId || state.busyCount > 0 || document.hidden) return;
-    refreshInBackground();
-  }, 60000);
+  setInterval(autoRefresh, 60000);
+  // 從別的分頁或 App（例如試算表）切回來時，馬上更新
+  document.addEventListener('visibilitychange', autoRefresh);
 }
 
 start();

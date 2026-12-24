@@ -154,6 +154,11 @@
   };
 
   window.Utilities = {
+    // 預覽只要「內容一樣，結果就一樣」，不用真的算 MD5
+    DigestAlgorithm: { MD5: 'MD5' },
+    Charset: { UTF_8: 'UTF_8' },
+    computeDigest: function (algorithm, text) { return text; },
+    base64Encode: function (text) { return text; },
     getUuid: function () {
       return 'id-' + Math.random().toString(16).slice(2) + Date.now().toString(16);
     },

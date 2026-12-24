@@ -278,13 +278,17 @@ function readAllData() {
   var byTrip = {};
   for (var i = 0; i < trips.length; i++) {
     var id = trips[i].id;
+    var tripPlaces = filterByTrip(places, id);
+    var hasCalendar = !!props['calendar_' + id];
     byTrip[id] = {
       trips: trips,
       tripId: id,
-      places: filterByTrip(places, id),
+      places: tripPlaces,
       expenses: filterByTrip(expenses, id),
       packing: filterByTrip(packing, id),
-      hasCalendar: !!props['calendar_' + id]
+      hasCalendar: hasCalendar,
+      // 行程跟上次同步時不一樣（例如直接改了試算表），網頁看到就會自動同步日曆
+      calendarOld: hasCalendar && props['synced_' + id] !== planCode(trips[i], tripPlaces)
     };
   }
   var all = { trips: trips, byTrip: byTrip };
@@ -616,21 +620,29 @@ function authorizeApp() {
   SpreadsheetApp.getActiveSpreadsheet().getName();
 }
 
+// 用旅行和地點的內容算出一個短代號，內容一改，代號就會變
+function planCode(trip, places) {
+  var text = JSON.stringify([trip, places]);
+  var bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, text, Utilities.Charset.UTF_8);
+  return Utilities.base64Encode(bytes);
+}
+
 // 每個旅行有一個自己的日曆（例如「旅行：加州公路旅行」），日曆 ID 存在指令碼屬性裡。
 // 每次同步：先刪掉這個 app 之前建立的活動，再依照目前的行程重新建立。
 // 你自己在這個日曆裡加的活動不會被刪掉。
-function syncCalendar(tripId) {
+// onlyIfChanged = true（自動同步）：行程跟上次同步時一樣的話就跳過
+function syncCalendar(tripId, onlyIfChanged) {
   // 用另一把鎖：同步日曆比較慢，這樣同步時不會擋住別人存檔
   var lock = LockService.getUserLock();
   lock.waitLock(60000);
   try {
-    return syncCalendarNow(tripId);
+    return syncCalendarNow(tripId, onlyIfChanged);
   } finally {
     lock.releaseLock();
   }
 }
 
-function syncCalendarNow(tripId) {
+function syncCalendarNow(tripId, onlyIfChanged) {
   var trips = readTable('trips');
   var trip = null;
   for (var i = 0; i < trips.length; i++) {
@@ -638,10 +650,16 @@ function syncCalendarNow(tripId) {
   }
   if (!trip) throw new Error('找不到這個旅行');
 
+  var places = filterByTrip(readTable('places'), tripId);
+  var code = planCode(trip, places);
+  var props = PropertiesService.getScriptProperties();
+  if (onlyIfChanged && props.getProperty('synced_' + tripId) === code) {
+    return { skipped: true };
+  }
+
   // 地點沒有座標時才用這個時區；旅行沒設定的話，用你 Google 日曆的時區
   var fallbackZone = trip.timeZone || CalendarApp.getDefaultCalendar().getTimeZone();
   var calendarName = '旅行：' + trip.name;
-  var props = PropertiesService.getScriptProperties();
   var key = 'calendar_' + tripId;
   var calendar = null;
   var savedId = props.getProperty(key);
@@ -651,7 +669,6 @@ function syncCalendarNow(tripId) {
   if (!calendar) {
     calendar = CalendarApp.createCalendar(calendarName, { timeZone: fallbackZone });
     props.setProperty(key, calendar.getId());
-    clearDataCache(); // 網頁要知道這個旅行有日曆了
   }
   calendar.setName(calendarName);
   calendar.setTimeZone(fallbackZone);
@@ -681,7 +698,6 @@ function syncCalendarNow(tripId) {
   }
 
   // 只同步在旅行日期裡面的地點，備用方案不放進日曆
-  var places = filterByTrip(readTable('places'), tripId);
   var dated = [];
   for (var k = 0; k < places.length; k++) {
     var date = places[k].date;
@@ -719,6 +735,9 @@ function syncCalendarNow(tripId) {
     }
     count++;
   }
+
+  props.setProperty('synced_' + tripId, code); // 記住這次同步的是哪個版本
+  clearDataCache(); // 網頁要知道日曆已經是新的了
 
   return {
     count: count,
