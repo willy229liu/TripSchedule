@@ -610,6 +610,67 @@ function findPlaceName(result, query) {
   return query;
 }
 
+// ---------- 怎麼去下一站 ----------
+
+// 用 Google 內建的路線服務，算走路、開車和大眾運輸各要多久，不需要 API key
+// from、to 例如 { lat: '20.66', lng: '-105.24' }
+// date、time 是排定到達的當地時間：大眾運輸照這個時間查班次；沒填或已經過了，就查現在的班次
+function getRoutes(from, to, date, time, lang) {
+  var cache = CacheService.getScriptCache();
+  var key = 'route_' + [from.lat, from.lng, to.lat, to.lng, date, time, lang].join('_');
+  var saved = cache.get(key);
+  if (saved) return JSON.parse(saved);
+
+  var arrival = null;
+  if (date && time) {
+    var zone = timeZoneOf(to, '', {});
+    if (zone) arrival = Utilities.parseDate(date + ' ' + time, zone, 'yyyy-MM-dd HH:mm');
+    if (arrival && arrival < new Date()) arrival = null;
+  }
+
+  var routes = {
+    walking: findRoute(from, to, 'walking', null, lang),
+    driving: findRoute(from, to, 'driving', null, lang),
+    transit: findRoute(from, to, 'transit', arrival, lang)
+  };
+  cache.put(key, JSON.stringify(routes), 21600);
+  return routes;
+}
+
+// 查一種交通方式，找不到路線就回傳 null
+function findRoute(from, to, mode, arrival, lang) {
+  var finder = Maps.newDirectionFinder()
+    .setLanguage(lang === 'en' ? 'en' : 'zh-TW')
+    .setOrigin(Number(from.lat), Number(from.lng))
+    .setDestination(Number(to.lat), Number(to.lng))
+    .setMode(mode);
+  if (arrival) finder.setArrive(arrival);
+  var response = finder.getDirections();
+  if (response.status !== 'OK' || response.routes.length === 0) return null;
+
+  var leg = response.routes[0].legs[0];
+  var lines = [];
+  var ferry = false;
+  for (var i = 0; i < leg.steps.length; i++) {
+    var step = leg.steps[i];
+    if (step.maneuver === 'ferry') ferry = true;
+    if (step.transit_details) {
+      var transit = step.transit_details;
+      lines.push(transit.line.vehicle.name + ' ' + (transit.line.short_name || transit.line.name || '') +
+        '（' + transit.departure_stop.name + ' → ' + transit.arrival_stop.name + '）');
+    }
+  }
+  // 附近沒有公車或地鐵時，Google 會叫你全部用走的，這種不算大眾運輸
+  if (mode === 'transit' && lines.length === 0) return null;
+  return {
+    minutes: Math.round(leg.duration.value / 60),
+    duration: leg.duration.text,
+    distance: leg.distance.text,
+    ferry: ferry,
+    lines: lines
+  };
+}
+
 // ---------- 同步到 Google 日曆 ----------
 // 第一次用日曆功能前，在 Apps Script 編輯器選這個函式按「執行」，就會跳出授權畫面
 function authorizeApp() {

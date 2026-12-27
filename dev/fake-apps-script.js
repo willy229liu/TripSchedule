@@ -370,6 +370,40 @@
           return { status: results.length > 0 ? 'OK' : 'ZERO_RESULTS', results: results };
         }
       };
+    },
+    // 模擬路線：用直線距離大概估一個時間
+    newDirectionFinder: function () {
+      var from, to, mode;
+      return {
+        setLanguage: function () { return this; },
+        setOrigin: function (lat, lng) { from = [lat, lng]; return this; },
+        setDestination: function (lat, lng) { to = [lat, lng]; return this; },
+        setMode: function (value) { mode = value; return this; },
+        setArrive: function (value) { window.fakeArrive = value; return this; },
+        getDirections: function () {
+          var km = Math.sqrt(Math.pow(from[0] - to[0], 2) + Math.pow(from[1] - to[1], 2)) * 111;
+          var speed = { walking: 12, driving: 2, transit: 3 }[mode];
+          var minutes = Math.round(km * speed) + 1;
+          var step = {};
+          if (mode === 'transit') {
+            step.transit_details = {
+              line: { short_name: '7', vehicle: { name: '公車' } },
+              departure_stop: { name: 'A 站' },
+              arrival_stop: { name: 'B 站' }
+            };
+          }
+          return {
+            status: 'OK',
+            routes: [{
+              legs: [{
+                duration: { value: minutes * 60, text: minutes + ' 分鐘' },
+                distance: { text: km.toFixed(1) + ' 公里' },
+                steps: [step]
+              }]
+            }]
+          };
+        }
+      };
     }
   };
 
@@ -379,7 +413,7 @@
       withSuccessHandler: function (f) { return makeRunner(f, onFailure); },
       withFailureHandler: function (f) { return makeRunner(onSuccess, f); }
     };
-    var names = ['getData', 'getStartData', 'saveItem', 'saveItems', 'updateItems', 'syncCalendar', 'joinCalendar', 'replaceGroup', 'deleteItem', 'savePlaceOrder', 'addPackingTemplate', 'searchPlaces', 'translateTexts'];
+    var names = ['getData', 'getStartData', 'saveItem', 'saveItems', 'updateItems', 'syncCalendar', 'joinCalendar', 'replaceGroup', 'deleteItem', 'savePlaceOrder', 'addPackingTemplate', 'searchPlaces', 'getRoutes', 'translateTexts'];
     names.forEach(function (name) {
       runner[name] = function () {
         var args = JSON.parse(JSON.stringify(Array.prototype.slice.call(arguments)));

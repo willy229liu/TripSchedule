@@ -303,6 +303,9 @@
     .info-row { margin-bottom: 12px; }
     .info-row .label { font-size: 13px; color: #6b7280; margin-bottom: 2px; }
     .info-row .value { white-space: pre-wrap; overflow-wrap: anywhere; }
+    .route { display: block; border: 1px solid #e5e7eb; border-radius: 10px; padding: 8px 10px; margin-top: 6px; color: inherit; text-decoration: none; }
+    .route.best { border-color: #2b6cb0; background: #eff6ff; }
+    .route .best-badge { font-size: 12px; background: #2b6cb0; color: #fff; padding: 1px 8px; border-radius: 10px; margin-left: 6px; }
     .ask-block { border: 1px solid #e5e7eb; border-radius: 12px; padding: 12px; margin-top: 10px; }
     .ask-lang { font-size: 12px; color: #6b7280; margin-bottom: 4px; }
     .ask-name { font-size: 24px; font-weight: bold; color: #2b6cb0; }
@@ -660,6 +663,20 @@ var EN = {
   '時區': 'Time zone',
   '行程的時間都是當地時間。同步到 Google 日曆時，會依每個地點的位置自動找出當地時區；這裡的時區只給沒有位置的地點用。': 'All times are local times. When syncing to Google Calendar, each place’s time zone is found from its location; this time zone is only for places without a location.',
   '結束日期不能早於開始日期': 'The end date cannot be before the start date',
+
+  // 怎麼去這一站
+  '怎麼去': 'How to get there',
+  '從 {place} 出發': 'From {place}',
+  '計算中…': 'Working it out…',
+  '走路': 'Walk',
+  '開車／叫車': 'Drive / taxi',
+  '大眾運輸': 'Public transport',
+  '推薦': 'Best',
+  '要搭渡輪': 'includes a ferry',
+  '算不出路線': 'No route found',
+  '現在算不出來，請稍後再試。': 'Cannot work it out right now. Please try again later.',
+  'Google 估計的時間，沒有算塞車。點一下看詳細路線。': 'Times are Google estimates without traffic. Tap one for the full route.',
+  '從我現在的位置出發': 'From where I am now',
 
   // 地點資訊頁
   '在地圖上看': 'Show on map',
@@ -2555,6 +2572,7 @@ function openPlaceInfo(id) {
   html += infoRow('地址', tr(place.address));
   html += infoRow('費用', costText);
   html += infoRow('備註', tr(place.note));
+  html += renderRouteBox(place);
   html += '<div class="modal-buttons"><span class="grow"></span>';
   html += '<button class="btn" onclick="closeForm()">' + t('關閉') + '</button>';
   html += '<button class="btn primary" onclick="openPlaceForm(findById(state.places, \'' + esc(place.id) + '\'))">' + t('編輯') + '</button>';
@@ -2562,12 +2580,166 @@ function openPlaceInfo(id) {
 
   document.getElementById('modal-sheet').innerHTML = html;
   document.getElementById('modal').classList.add('show');
+  loadRoutes(place.id);
 }
 
 // 資訊頁的一行；沒有內容就不顯示
 function infoRow(label, value) {
   if (!value) return '';
   return '<div class="info-row"><div class="label">' + esc(t(label)) + '</div><div class="value">' + esc(value) + '</div></div>';
+}
+
+// ---------- 怎麼去這一站（Google 自動算） ----------
+var WALK_MINUTES = 25; // 走路在這個時間以內，就推薦走路
+var routeResults = {}; // 算過的路線，再打開時不用重算
+
+function samePosition(a, b) {
+  return Number(a.lat) === Number(b.lat) && Number(a.lng) === Number(b.lng);
+}
+
+// 可以當起點的地點：前一天的最後一站（通常是前一晚的住宿）+ 當天的每一站
+function routeStops(date) {
+  var days = listDays(currentTrip());
+  var index = days.indexOf(date);
+  var stops = [];
+  if (index > 0) {
+    var before = mainPlacesOfDay(days[index - 1]);
+    if (before.length > 0) stops.push(before[before.length - 1]);
+  }
+  return stops.concat(mainPlacesOfDay(date));
+}
+
+// 搭長途交通（航班或跨城市巴士）的站
+function isLongTransport(place) {
+  return isGroupTransport(place) || (place.category === '交通' && place.name.indexOf('→') !== -1);
+}
+
+// 預設從哪一站出發，沒有的話回傳 null
+function defaultRouteStart(place, stops) {
+  // 候補行程：從當天最近的一站出發
+  if (isCandidate(place)) {
+    var nearest = null;
+    var shortest = Infinity;
+    for (var i = 0; i < stops.length; i++) {
+      if (!hasCoords(stops[i])) continue;
+      var x = stops[i].lat - place.lat;
+      var y = stops[i].lng - place.lng;
+      if (x * x + y * y < shortest) {
+        shortest = x * x + y * y;
+        nearest = stops[i];
+      }
+    }
+    return nearest;
+  }
+
+  var index = stops.indexOf(place);
+  if (index < 1) return null;
+  var before = stops[index - 1];
+  var hotel = stops[stops.length - 1];
+  if (!isHotelNight(hotel)) return before;
+  // 搭飛機到的那天，通常先去飯店放行李再出門：飯店從機場出發，其他地方從飯店出發
+  if (place === hotel) {
+    for (var j = index - 1; j >= 0; j--) {
+      if (stops[j].date === place.date && isGroupTransport(stops[j])) return stops[j];
+    }
+  } else if (place.category !== '交通' && isLongTransport(before)) {
+    return hotel;
+  }
+  return before;
+}
+
+function renderRouteBox(place) {
+  if (dayOf(place) === '' || !hasCoords(place)) return '';
+  var stops = routeStops(dayOf(place));
+  var start = defaultRouteStart(place, stops);
+  if (!start || !hasCoords(start) || samePosition(start, place)) return '';
+  if (place.linkId && place.linkId === start.linkId) return ''; // 同一班飛機的起點和終點
+
+  var used = [place]; // 同一個位置只列一次
+  var options = '';
+  for (var i = 0; i < stops.length; i++) {
+    if (!hasCoords(stops[i])) continue;
+    var repeated = false;
+    for (var j = 0; j < used.length; j++) {
+      if (samePosition(used[j], stops[i])) repeated = true;
+    }
+    if (repeated) continue;
+    used.push(stops[i]);
+    var selected = samePosition(stops[i], start) ? ' selected' : '';
+    options += '<option value="' + esc(stops[i].id) + '"' + selected + '>' + esc(t('從 {place} 出發', { place: tr(stops[i].name) })) + '</option>';
+  }
+  var html = '<div class="info-row"><div class="label">' + t('怎麼去') + '</div>';
+  html += '<select id="route-start" onchange="loadRoutes(\'' + esc(place.id) + '\')">' + options + '</select>';
+  html += '<div id="route-list"></div></div>';
+  return html;
+}
+
+function loadRoutes(id) {
+  var select = document.getElementById('route-start');
+  if (!select) return;
+  var place = findById(state.places, id);
+  var start = findById(state.places, select.value);
+  if (!place || !start) return;
+  var time = isHotelNight(place) ? '' : place.time; // 住宿的時間是最早入住時間，不是到達時間
+  var key = [start.lat, start.lng, place.lat, place.lng, place.date, time, LANG].join('_');
+  var list = document.getElementById('route-list');
+  list.setAttribute('data-key', key);
+  if (routeResults[key]) {
+    list.innerHTML = renderRoutes(routeResults[key], start, place);
+    return;
+  }
+  list.innerHTML = '<div class="muted">' + t('計算中…') + '</div>';
+
+  // 等結果的時候可能已經換了起點或關掉資訊頁，還是同一個才顯示
+  function show(html) {
+    var box = document.getElementById('route-list');
+    if (box && box.getAttribute('data-key') === key) box.innerHTML = html;
+  }
+  google.script.run
+    .withSuccessHandler(function (routes) {
+      routeResults[key] = routes;
+      show(renderRoutes(routes, start, place));
+    })
+    .withFailureHandler(function () {
+      show('<div class="muted">' + t('現在算不出來，請稍後再試。') + '</div>');
+    })
+    .getRoutes({ lat: start.lat, lng: start.lng }, { lat: place.lat, lng: place.lng }, place.date, time, LANG);
+}
+
+function renderRoutes(routes, start, place) {
+  var walking = routes.walking;
+  var driving = routes.driving;
+  var best = 'driving';
+  if (walking && (walking.minutes <= WALK_MINUTES || !driving)) best = 'walking';
+  if (!walking && !driving) best = 'transit';
+  if (walking && walking.minutes > 60 && driving) walking = null; // 太遠就不顯示走路
+
+  var html = '';
+  if (walking) html += renderRoute('walking', '🚶 ' + t('走路'), walking, best, start, place);
+  if (driving) html += renderRoute('driving', '🚗 ' + t('開車／叫車'), driving, best, start, place);
+  if (routes.transit) html += renderRoute('transit', '🚌 ' + t('大眾運輸'), routes.transit, best, start, place);
+  if (html === '') html = '<div class="muted">' + t('算不出路線') + '</div>';
+  else html += '<div class="muted" style="margin-top:6px">' + t('Google 估計的時間，沒有算塞車。點一下看詳細路線。') + '</div>';
+  // 不填起點的話，Google 地圖會用手機現在的位置
+  var hereUrl = 'https://www.google.com/maps/dir/?api=1&destination=' + place.lat + ',' + place.lng;
+  html += '<a class="route" target="_blank" href="' + esc(hereUrl) + '">📍 ' + t('從我現在的位置出發') + '</a>';
+  return html;
+}
+
+function renderRoute(mode, title, route, best, start, place) {
+  var html = '<a class="route' + (mode === best ? ' best' : '') + '" target="_blank" href="' + esc(googleDirectionsUrl(start, place, mode)) + '">';
+  html += '<b>' + title + '</b> ' + esc(route.duration) + ' · ' + esc(route.distance);
+  if (mode === best) html += '<span class="best-badge">' + t('推薦') + '</span>';
+  if (route.ferry) html += '<div class="muted">⛴ ' + t('要搭渡輪') + '</div>';
+  for (var i = 0; i < route.lines.length; i++) {
+    html += '<div class="muted">' + esc(route.lines[i]) + '</div>';
+  }
+  return html + '</a>';
+}
+
+function googleDirectionsUrl(start, place, mode) {
+  return 'https://www.google.com/maps/dir/?api=1&origin=' + start.lat + ',' + start.lng +
+    '&destination=' + place.lat + ',' + place.lng + '&travelmode=' + mode;
 }
 
 // ---------- 地點表單 ----------
