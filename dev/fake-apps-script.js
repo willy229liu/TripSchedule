@@ -159,6 +159,7 @@
     Charset: { UTF_8: 'UTF_8' },
     computeDigest: function (algorithm, text) { return text; },
     base64Encode: function (text) { return text; },
+    sleep: function (ms) { window.fakeSleeps = (window.fakeSleeps || 0) + ms; },
     getUuid: function () {
       return 'id-' + Math.random().toString(16).slice(2) + Date.now().toString(16);
     },
@@ -264,6 +265,11 @@
         return { items: items };
       },
       insert: function (event, calendarId) {
+        window.fakeInserts = (window.fakeInserts || 0) + 1;
+        if (window.fakeLimit > 0) {
+          window.fakeLimit = window.fakeLimit - 1;
+          throw new Error('Rate Limit Exceeded');
+        }
         var cal = window.fakeCalendars[calendarId];
         event.id = 'ev-' + Math.random().toString(16).slice(2);
         cal.events.push(event);

@@ -730,13 +730,17 @@ function authorizeApp() {
 
 // 用旅行和地點的內容算出一個短代號，內容一改，代號就會變
 function planCode(trip, places) {
-  var text = JSON.stringify([trip, places]);
+  return textCode(JSON.stringify([trip, places]));
+}
+
+// 把一段文字變成短短的代碼：文字一樣，代碼就一樣
+function textCode(text) {
   var bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, text, Utilities.Charset.UTF_8);
   return Utilities.base64Encode(bytes);
 }
 
 // 每個旅行有一個自己的日曆（例如「旅行：加州公路旅行」），日曆 ID 存在指令碼屬性裡。
-// 每次同步：先刪掉這個 app 之前建立的活動，再依照目前的行程重新建立。
+// 每次同步：只新增和刪除有變的活動，沒變的留著（全部重建的話，很容易超過 Google 的速度限制）。
 // 你自己在這個日曆裡加的活動不會被刪掉。
 // onlyIfChanged = true（自動同步）：行程跟上次同步時一樣的話就跳過
 function syncCalendar(tripId, onlyIfChanged) {
@@ -782,29 +786,6 @@ function syncCalendarNow(tripId, onlyIfChanged) {
   calendar.setTimeZone(fallbackZone);
   var calendarId = calendar.getId();
 
-  // 刪掉之前同步的活動（有 tripPlanner 標記的），你自己加的活動不會被刪
-  var pageToken = null;
-  do {
-    var page = Calendar.Events.list(calendarId, {
-      privateExtendedProperty: 'tripPlanner=yes',
-      maxResults: 250,
-      pageToken: pageToken
-    });
-    var items = page.items || [];
-    for (var j = 0; j < items.length; j++) {
-      Calendar.Events.remove(calendarId, items[j].id);
-    }
-    pageToken = page.nextPageToken;
-  } while (pageToken);
-
-  // 舊版本建立的活動是用另一種標記，也一起刪掉
-  var oldEvents = calendar.getEvents(new Date(2000, 0, 1), new Date(2100, 0, 1));
-  for (var o = 0; o < oldEvents.length; o++) {
-    if (oldEvents[o].getTag('tripPlanner') === 'yes') {
-      oldEvents[o].deleteEvent();
-    }
-  }
-
   // 只同步在旅行日期裡面的地點，備用方案不放進日曆
   var dated = [];
   for (var k = 0; k < places.length; k++) {
@@ -817,7 +798,8 @@ function syncCalendarNow(tripId, onlyIfChanged) {
     return Number(a.order || 0) - Number(b.order || 0);
   });
 
-  var count = 0;
+  // 日曆上應該有的活動
+  var events = [];
   var done = {};
   var zones = {}; // 這次同步查過的時區
   for (var m = 0; m < dated.length; m++) {
@@ -837,18 +819,18 @@ function syncCalendarNow(tripId, onlyIfChanged) {
     }
     var startZone = timeZoneOf(place, fallbackZone, zones);
     if (last) {
-      createGroupEvent(calendarId, place, startZone, last, timeZoneOf(last, fallbackZone, zones));
+      events.push(groupEvent(place, startZone, last, timeZoneOf(last, fallbackZone, zones)));
     } else {
-      createPlaceEvent(calendarId, place, startZone);
+      events.push(placeEvent(place, startZone));
     }
-    count++;
   }
+  updateEvents(calendarId, events);
 
   props.setProperty('synced_' + tripId, code); // 記住這次同步的是哪個版本
   clearDataCache(); // 網頁要知道日曆已經是新的了
 
   return {
-    count: count,
+    count: events.length,
     calendarName: calendarName,
     settingsUrl: 'https://calendar.google.com/calendar/r/settings/calendar/' +
       Utilities.base64EncodeWebSafe(calendar.getId()).replace(/=+$/, '')
@@ -949,12 +931,66 @@ function placeLocation(place) {
   return '';
 }
 
-function insertEvent(calendarId, event) {
-  event.extendedProperties = { private: { tripPlanner: 'yes' } };
-  Calendar.Events.insert(event, calendarId);
+// 讓日曆上的活動變成 events 裡的樣子
+// 只會動這個 app 建立的活動（有 tripPlanner 標記的），你自己加的活動不會被刪
+function updateEvents(calendarId, events) {
+  var oldIds = {}; // 內容代碼 → 日曆上已經有的活動
+  var removeIds = [];
+  var pageToken = null;
+  do {
+    var page = Calendar.Events.list(calendarId, {
+      privateExtendedProperty: 'tripPlanner=yes',
+      maxResults: 250,
+      pageToken: pageToken
+    });
+    var items = page.items || [];
+    for (var i = 0; i < items.length; i++) {
+      var oldCode = items[i].extendedProperties.private.code;
+      if (oldCode && !oldIds[oldCode]) {
+        oldIds[oldCode] = items[i].id;
+      } else {
+        removeIds.push(items[i].id);
+      }
+    }
+    pageToken = page.nextPageToken;
+  } while (pageToken);
+
+  // 先新增、再刪除：中途出錯的話，日曆上只會多，不會少
+  for (var j = 0; j < events.length; j++) {
+    var code = textCode(JSON.stringify(events[j]));
+    if (oldIds[code]) {
+      delete oldIds[code]; // 沒變，留著
+      continue;
+    }
+    events[j].extendedProperties = { private: { tripPlanner: 'yes', code: code } };
+    changeEvent(calendarId, events[j], null);
+  }
+  for (var left in oldIds) removeIds.push(oldIds[left]);
+  for (var k = 0; k < removeIds.length; k++) {
+    changeEvent(calendarId, null, removeIds[k]);
+  }
 }
 
-function createPlaceEvent(calendarId, place, timeZone) {
+// 新增一個活動，或刪除一個活動。太快被 Google 擋下來的話，等一下再試
+function changeEvent(calendarId, event, removeId) {
+  var wait = 2000;
+  while (true) {
+    try {
+      if (event) {
+        Calendar.Events.insert(event, calendarId);
+      } else {
+        Calendar.Events.remove(calendarId, removeId);
+      }
+      return;
+    } catch (e) {
+      if (!/limits? exceeded/i.test(e.message) || wait > 32000) throw e;
+      Utilities.sleep(wait);
+      wait = wait * 2;
+    }
+  }
+}
+
+function placeEvent(place, timeZone) {
   var lines = [];
   if (place.category) lines.push(place.category);
   if (place.note) lines.push(place.note);
@@ -963,7 +999,7 @@ function createPlaceEvent(calendarId, place, timeZone) {
   if (!place.time && !place.linkId && place.category !== '住宿') event.summary = '候補：' + place.name;
   if (place.time) {
     // 有結束時間就用它（例如租車 10:00–10:35）；沒有的話預設 1 小時
-    // 一組交通（起點→終點）不會走到這裡，它用 createGroupEvent
+    // 一組交通（起點→終點）不會走到這裡，它用 groupEvent
     var end = addMinutes(place.date, place.time, 60);
     if (place.endTime && place.endTime > place.time) end = { date: place.date, time: place.endTime };
     event.start = localTime(place.date, place.time, timeZone);
@@ -972,11 +1008,11 @@ function createPlaceEvent(calendarId, place, timeZone) {
     event.start = { date: place.date };
     event.end = { date: nextDay(place.date) };
   }
-  insertEvent(calendarId, event);
+  return event;
 }
 
 // 交通或住宿：從第一站到最後一站，開始和結束各自用當地的時區
-function createGroupEvent(calendarId, from, fromZone, to, toZone) {
+function groupEvent(from, fromZone, to, toZone) {
   var title = '交通：' + from.name + ' → ' + to.name;
   if (from.category === '住宿') title = '住宿：' + from.name;
   var event = { summary: title, location: placeLocation(from), description: from.note || '' };
@@ -995,5 +1031,5 @@ function createGroupEvent(calendarId, from, fromZone, to, toZone) {
     event.start = { date: from.date };
     event.end = { date: nextDay(to.date) };
   }
-  insertEvent(calendarId, event);
+  return event;
 }
