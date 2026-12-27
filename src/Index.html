@@ -4,8 +4,6 @@
   <base target="_top">
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <style>
     * { box-sizing: border-box; }
     html, body { margin: 0; height: 100%; }
@@ -588,6 +586,7 @@ var EN = {
   '用 Google 翻譯開啟': 'Open in Google Translate',
   '翻譯失敗，請稍後再試。': 'Translation failed. Please try again later.',
   '中文': 'Chinese',
+  '地圖還在載入，請等一下': 'The map is still loading, please wait',
   '這個地點沒有座標，地圖上看不到': 'This place has no location, so it is not on the map',
 
   // 分類（存在試算表裡的還是中文，只有顯示時換成英文）
@@ -1707,13 +1706,37 @@ function addSearchResult(index) {
 }
 
 // ================== 地圖 ==================
+// 地圖程式（Leaflet）在背景下載，網路慢的時候行程也可以先顯示出來
+var mapFilesLeft = 2; // 還沒下載完的檔案：樣式和程式
+
+function loadMap() {
+  var css = document.createElement('link');
+  css.rel = 'stylesheet';
+  css.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
+  css.onload = mapFileLoaded;
+  document.head.insertBefore(css, document.head.firstChild);
+
+  var script = document.createElement('script');
+  script.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
+  script.onload = mapFileLoaded;
+  document.head.appendChild(script);
+}
+
+function mapFileLoaded() {
+  mapFilesLeft = mapFilesLeft - 1;
+  if (mapFilesLeft === 0) initMap();
+}
+
 function initMap() {
   map = L.map('map', { zoomControl: true }).setView([25.04, 121.56], 4);
+  mapLayer = L.layerGroup().addTo(map);
+  renderMap();
+  if (state.pendingFit) fitPoints(state.pendingFit);
+  // 先對準行程的位置才放地圖圖片，不然會白白下載別的地方的圖片
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
     maxZoom: 19,
     attribution: '&copy; OpenStreetMap'
   }).addTo(map);
-  mapLayer = L.layerGroup().addTo(map);
 }
 
 function makeIcon(color, label) {
@@ -1812,9 +1835,8 @@ function drawRouteLine(points, color, dashed) {
 }
 
 function fitPoints(list) {
-  if (!map) return;
-  // 地圖被隱藏時（手機上不在地圖分頁）大小是 0，等顯示出來再調整
-  if (document.getElementById('map').clientWidth === 0) {
+  // 地圖還沒載入，或被隱藏時（手機上不在地圖分頁，大小是 0），等可以用了再調整
+  if (!map || document.getElementById('map').clientWidth === 0) {
     state.pendingFit = list;
     return;
   }
@@ -1858,6 +1880,10 @@ function focusPlace(id) {
     } else {
       cards[i].classList.remove('focus');
     }
+  }
+  if (!map) {
+    toast(t('地圖還在載入，請等一下'));
+    return;
   }
   var marker = markers[id];
   if (!marker) {
@@ -3592,7 +3618,7 @@ function start() {
   LANG = readLanguage();
   readSavedTranslations();
   applyStaticText();
-  initMap();
+  loadMap();
   setupPlanEvents();
 
   var tabButtons = document.querySelectorAll('.tabs button');
