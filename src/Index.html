@@ -377,7 +377,8 @@
     @media (max-width: 800px) {
       body { font-size: 16px; }
       header { gap: 6px; padding-left: 10px; padding-right: 10px; }
-      header .logo, #trip-dates { display: none; }
+      /* 手機很窄：按鈕只留圖示，位置讓給旅行名稱（存檔時最上面有載入條，不用再顯示「儲存中」） */
+      header .logo, #trip-dates, header .btn-text, #busy { display: none; }
       header select { max-width: none; }
       main { flex-direction: column; }
       #panel { width: 100%; border-right: none; flex: 1; }
@@ -415,6 +416,9 @@
       /* 避免 iPhone 點輸入框時自動放大 */
       input[type=text], input[type=number], input[type=date], input[type=time], select, textarea { font-size: 16px; }
       .card .actions button { width: 36px; height: 36px; }
+      /* 「今天」那列東西比較多：字不要斷行，放不下的整個換到下一行 */
+      .day-head { flex-wrap: wrap; row-gap: 2px; column-gap: 6px; }
+      .day-head .title, .day-head .date, .day-head .today-badge { white-space: nowrap; }
       .card { cursor: default; }
       #toast { bottom: calc(70px + env(safe-area-inset-bottom)); }
       #sync-status { bottom: calc(120px + env(safe-area-inset-bottom)); }
@@ -426,9 +430,9 @@
     <span class="logo" data-t>旅行規劃</span>
     <select id="trip-select"></select>
     <span id="trip-dates"></span>
-    <button class="icon-btn" id="btn-edit-trip" title="編輯旅行" data-t data-tt>編輯</button>
-    <button class="icon-btn" id="btn-calendar" title="同步到 Google 日曆" data-t data-tt>📅 日曆</button>
-    <button class="icon-btn" id="btn-new-trip" title="新增旅行" data-t data-tt>＋ 旅行</button>
+    <button class="icon-btn" id="btn-edit-trip" title="編輯旅行" data-tt>✏️<span class="btn-text" data-t> 編輯</span></button>
+    <button class="icon-btn" id="btn-calendar" title="同步到 Google 日曆" data-tt>📅<span class="btn-text" data-t> 日曆</span></button>
+    <button class="icon-btn" id="btn-new-trip" title="新增旅行" data-tt>＋<span class="btn-text" data-t> 旅行</span></button>
     <button class="icon-btn" id="btn-lang" title="English / 中文">EN</button>
     <span id="busy"><span class="mini-spinner"></span><span id="busy-text">儲存中…</span></span>
   </header>
@@ -511,9 +515,10 @@ var EN = {
   '旅行規劃': 'Trip Planner',
   '編輯': 'Edit',
   '編輯旅行': 'Edit trip',
-  '📅 日曆': '📅 Calendar',
+  ' 編輯': ' Edit',
+  ' 日曆': ' Calendar',
   '同步到 Google 日曆': 'Sync to Google Calendar',
-  '＋ 旅行': '＋ Trip',
+  ' 旅行': ' Trip',
   '新增旅行': 'New trip',
   '行程': 'Plan',
   '地圖': 'Map',
