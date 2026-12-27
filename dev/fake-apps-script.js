@@ -393,7 +393,7 @@
           var step = { duration: { value: minutes * 60 } };
           if (mode === 'transit') {
             step.transit_details = {
-              line: { short_name: '7', vehicle: { name: '公車', type: 'BUS' } },
+              line: { short_name: '7', vehicle: { name: '公車', type: 'BUS' }, agencies: [{ name: 'Metrobus' }] },
               departure_stop: { name: 'A 站', location: { lat: from[0] + 0.05, lng: from[1] } },
               arrival_stop: { name: 'B 站', location: { lat: to[0], lng: to[1] } }
             };

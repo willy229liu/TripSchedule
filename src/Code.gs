@@ -617,7 +617,7 @@ function findPlaceName(result, query) {
 // date、time 是排定到達的當地時間：大眾運輸照這個時間查班次；沒填或已經過了，就查現在的班次
 function getRoutes(from, to, date, time, lang) {
   var cache = CacheService.getScriptCache();
-  var key = 'route3_' + [from.lat, from.lng, to.lat, to.lng, date, time, lang].join('_');
+  var key = 'route4_' + [from.lat, from.lng, to.lat, to.lng, date, time, lang].join('_');
   var saved = cache.get(key);
   if (saved) return JSON.parse(saved);
 
@@ -665,11 +665,15 @@ function findRoute(from, to, mode, arrival, lang) {
     if (step.travel_mode === 'WALKING') walkSeconds += step.duration.value;
     if (step.transit_details) {
       var transit = step.transit_details;
-      var line = transit.line.vehicle.name + ' ' + (transit.line.short_name || transit.line.name || '') +
+      var isBus = transit.line.vehicle.type === 'BUS';
+      var line = transit.line.vehicle.name + ' ';
+      // 公車加上公司名稱（例如 Metrobus 7），不然只有號碼，容易跟地鐵 7 號線搞混
+      if (isBus && transit.line.agencies && transit.line.agencies.length > 0) line += transit.line.agencies[0].name + ' ';
+      line += (transit.line.short_name || transit.line.name || '') +
         '（' + transit.departure_stop.name + ' → ' + transit.arrival_stop.name + '）';
       var minutes = Math.round(step.duration.value / 60);
       lines.push(line);
-      if (transit.line.vehicle.type !== 'BUS') busOnly = false;
+      if (!isBus) busOnly = false;
       if (!ride || minutes > ride.minutes) {
         ride = {
           line: line,
