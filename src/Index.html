@@ -1825,8 +1825,19 @@ function fitPoints(list) {
   }
 }
 
+// 打開旅行時地圖要對準哪裡：今天有行程就對準今天，沒有就顯示整趟旅行
 function fitMap() {
-  fitPoints(state.places);
+  var today = placesOfDay(todayString());
+  var stops = [];
+  for (var i = 0; i < today.length; i++) {
+    // 候補行程常常很遠，不算進來
+    if (hasCoords(today[i]) && !isCandidate(today[i])) stops.push(today[i]);
+  }
+  if (stops.length > 0) {
+    fitPoints(stops);
+  } else {
+    fitPoints(state.places);
+  }
 }
 
 function fitDay(date) {
@@ -3468,7 +3479,6 @@ function switchTab(tab) {
   } else {
     document.body.classList.remove('show-map');
   }
-  saveView();
   // 地圖的大小改變了，要通知 Leaflet 重新計算
   setTimeout(function () {
     if (!map) return;
@@ -3517,8 +3527,8 @@ function defaultTripId(trips) {
   return trips[0].id;
 }
 
-// ---------- 記住上次看的旅行和分頁 ----------
-// 記在兩個地方：瀏覽器裡，還有網址後面（#trip=…&tab=…）
+// ---------- 記住上次看的旅行（分頁不記，每次打開都從「行程」開始） ----------
+// 記在兩個地方：瀏覽器裡，還有網址後面（#trip=…）
 // 網頁在 Google 的 iframe 裡，有些瀏覽器（例如 iPhone 的 Safari）會清掉存在瀏覽器裡的東西，所以網址也要記
 var urlReady = false; // 讀過網址之後才能改網址，不然會蓋掉上次記的
 
@@ -3526,20 +3536,13 @@ function saveView() {
   if (!state.tripId) return; // 資料還沒讀到
   try {
     localStorage.setItem('tripId', state.tripId);
-    localStorage.setItem('tab', state.tab);
   } catch (e) {}
   if (urlReady && google.script.history) {
-    google.script.history.replace({}, null, 'trip=' + encodeURIComponent(state.tripId) + '&tab=' + state.tab);
+    google.script.history.replace({}, null, 'trip=' + encodeURIComponent(state.tripId));
   }
 }
 
-// 打開記住的分頁（「地圖」分頁只有手機有）
-function openSavedTab(tab) {
-  if (tab === state.tab) return;
-  if (tab === 'plan' || tab === 'cost' || tab === 'pack' || (tab === 'map' && isMobile())) switchTab(tab);
-}
-
-// 照網址後面記的，打開上次的旅行和分頁
+// 照網址後面記的，打開上次的旅行
 function openViewFromHash(hash) {
   var parts = String(hash || '').split('&');
   var saved = {};
@@ -3552,7 +3555,6 @@ function openViewFromHash(hash) {
     setData(data);
     refreshInBackground();
   }
-  openSavedTab(saved.tab);
 }
 
 // 在背景直接讀試算表拿最新資料（不顯示「載入中」），拿到後更新畫面
@@ -3634,10 +3636,8 @@ function start() {
   });
 
   var savedTripId = '';
-  var savedTab = '';
   try {
     savedTripId = localStorage.getItem('tripId') || '';
-    savedTab = localStorage.getItem('tab') || '';
   } catch (e) {}
   // 第一次載入時 state.tripId 是空的，所以 setData 會當作「換了旅行」，自動調整地圖
   state.tripId = null;
@@ -3649,9 +3649,8 @@ function start() {
   } else {
     call('getData', [savedTripId], setData);
   }
-  openSavedTab(savedTab);
 
-  // 正式網站的網頁在 Google 的 iframe 裡，要這樣才讀得到網址上的 ?lang=en 和 #trip=…&tab=…
+  // 正式網站的網頁在 Google 的 iframe 裡，要這樣才讀得到網址上的 ?lang=en 和 #trip=…
   if (google.script.url) {
     google.script.url.getLocation(function (location) {
       var lang = location.parameter ? location.parameter.lang : '';
