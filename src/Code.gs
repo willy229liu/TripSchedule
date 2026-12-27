@@ -16,9 +16,9 @@ var TABLES = {
   },
   places: {
     sheet: '地點',
-    fields: ['id', 'tripId', 'name', 'address', 'lat', 'lng', 'category', 'date', 'order', 'time', 'note', 'linkId', 'endTime'],
-    headers: ['ID', '旅行ID', '名稱', '地址', '緯度', '經度', '分類', '日期', '順序', '時間', '備註', '交通連結', '結束時間'],
-    formats: ['@', '@', '@', '@', '0.000000', '0.000000', '@', 'yyyy-mm-dd', '0', 'hh:mm', '@', '@', 'hh:mm']
+    fields: ['id', 'tripId', 'name', 'address', 'lat', 'lng', 'category', 'date', 'order', 'time', 'note', 'linkId', 'endTime', 'howTo'],
+    headers: ['ID', '旅行ID', '名稱', '地址', '緯度', '經度', '分類', '日期', '順序', '時間', '備註', '交通連結', '結束時間', '怎麼去'],
+    formats: ['@', '@', '@', '@', '0.000000', '0.000000', '@', 'yyyy-mm-dd', '0', 'hh:mm', '@', '@', 'hh:mm', '@']
   },
   expenses: {
     sheet: '費用',
@@ -994,6 +994,7 @@ function placeEvent(place, timeZone) {
   var lines = [];
   if (place.category) lines.push(place.category);
   if (place.note) lines.push(place.note);
+  if (place.howTo) lines.push('怎麼去：' + place.howTo);
   var event = { summary: place.name, location: placeLocation(place), description: lines.join('\n') };
   // 沒填時間的一般地點是候補行程
   if (!place.time && !place.linkId && place.category !== '住宿') event.summary = '候補：' + place.name;
@@ -1016,6 +1017,7 @@ function groupEvent(from, fromZone, to, toZone) {
   var title = '交通：' + from.name + ' → ' + to.name;
   if (from.category === '住宿') title = '住宿：' + from.name;
   var event = { summary: title, location: placeLocation(from), description: from.note || '' };
+  if (from.howTo) event.description += '\n怎麼去：' + from.howTo;
   if (from.time && to.time) {
     event.start = localTime(from.date, from.time, fromZone);
     event.end = localTime(to.date, to.time, toZone);

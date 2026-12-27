@@ -685,6 +685,10 @@ var EN = {
   '現在算不出來，請稍後再試。': 'Cannot work it out right now. Please try again later.',
   'Google 估計的時間，沒有算塞車。點一下看詳細路線。': 'Times are Google estimates without traffic. Tap one for the full route.',
   '從我現在的位置出發': 'From where I am now',
+  '我的走法': 'My way',
+  '✏️ 自己填': '✏️ Write my own',
+  '✏️ 修改': '✏️ Change',
+  '可以不填。填了的話，資訊頁會先顯示你寫的走法，下面還是看得到 Google 算的路線': 'Optional. If you fill this in, the info page shows your directions first, with the Google routes below.',
 
   // 地點資訊頁
   '在地圖上看': 'Show on map',
@@ -910,6 +914,7 @@ function loadTranslations() {
   for (var j = 0; j < state.places.length; j++) {
     add(state.places[j].name);
     add(state.places[j].note);
+    add(state.places[j].howTo);
     add(state.places[j].address);
   }
   for (var k = 0; k < state.expenses.length; k++) add(state.expenses[k].title);
@@ -2635,7 +2640,7 @@ function infoRow(label, value) {
   return '<div class="info-row"><div class="label">' + esc(t(label)) + '</div><div class="value">' + esc(value) + '</div></div>';
 }
 
-// ---------- 怎麼去這一站（Google 自動算） ----------
+// ---------- 怎麼去這一站（自己填的 + Google 自動算的） ----------
 var WALK_MINUTES = 25; // 走路在這個時間以內，就推薦走路
 var TRANSIT_EXTRA_MINUTES = 20; // 大眾運輸比開車多花的時間在這以內，就推薦大眾運輸
 var routeResults = {}; // 算過的路線，再打開時不用重算
@@ -2699,6 +2704,22 @@ function defaultRouteStart(place, stops) {
 }
 
 function renderRouteBox(place) {
+  var html = '<div class="info-row"><div class="label">' + t('怎麼去') + ' ';
+  html += '<button class="btn small" onclick="editHowTo(\'' + esc(place.id) + '\')">' + t(place.howTo ? '✏️ 修改' : '✏️ 自己填') + '</button></div>';
+  if (place.howTo) {
+    html += '<div class="route best"><b>✍️ ' + t('我的走法') + '</b><div class="value">' + esc(tr(place.howTo)) + '</div></div>';
+  }
+  return html + renderRouteChoices(place) + '</div>';
+}
+
+// 打開編輯表單，直接跳到「怎麼去」那一格
+function editHowTo(id) {
+  openPlaceForm(findById(state.places, id));
+  document.querySelector('#modal-sheet [name="howTo"]').focus();
+}
+
+// Google 算的路線：選起點 + 結果；算不出來的地點回傳空白
+function renderRouteChoices(place) {
   if (dayOf(place) === '' || !hasCoords(place)) return '';
   var stops = routeStops(dayOf(place));
   var start = defaultRouteStart(place, stops);
@@ -2718,9 +2739,8 @@ function renderRouteBox(place) {
     var selected = samePosition(stops[i], start) ? ' selected' : '';
     options += '<option value="' + esc(stops[i].id) + '"' + selected + '>' + esc(t('從 {place} 出發', { place: tr(stops[i].name) })) + '</option>';
   }
-  var html = '<div class="info-row"><div class="label">' + t('怎麼去') + '</div>';
-  html += '<select id="route-start" onchange="loadRoutes(\'' + esc(place.id) + '\')">' + options + '</select>';
-  html += '<div id="route-list"></div></div>';
+  var html = '<select id="route-start" style="margin-top:6px" onchange="loadRoutes(\'' + esc(place.id) + '\')">' + options + '</select>';
+  html += '<div id="route-list"></div>';
   return html;
 }
 
@@ -2776,6 +2796,7 @@ function chooseRoute(routes, start, place, time) {
 
 function renderRoutes(routes, start, place, time) {
   var best = chooseRoute(routes, start, place, time);
+  if (place.howTo) best = ''; // 有自己填的走法，就不另外推薦
   var cards = {};
   if (routes.walking && (best === 'walking' || routes.walking.minutes <= 60)) { // 太遠就不顯示走路
     cards.walking = renderRoute('walking', '🚶 ' + t('走路'), routes.walking, best, start, place);
@@ -2878,6 +2899,7 @@ function openPlaceForm(place) {
       { key: 'endTime', label: '結束時間', type: 'time', help: '可以不填。不填的話，同步到 Google 日曆時當作 1 小時' },
       { key: 'category', label: '分類', type: 'select', options: categoryOptions },
       { key: 'address', label: '地址', type: 'text' },
+      { key: 'howTo', label: '怎麼去', type: 'textarea', help: '可以不填。填了的話，資訊頁會先顯示你寫的走法，下面還是看得到 Google 算的路線' },
       { key: 'note', label: '備註', type: 'textarea' }
     ].concat(costFields()),
     onSave: function (v) {
@@ -2898,6 +2920,7 @@ function openPlaceForm(place) {
         time: v.time,
         endTime: v.endTime,
         note: v.note,
+        howTo: v.howTo,
         linkId: place ? place.linkId : ''
       };
       // 換了日期就排到那天的最後
@@ -3073,6 +3096,24 @@ function pickedFrom(place) {
 }
 
 // 新增或整組重建
+// 整組重建時，留住自己填的「怎麼去」（換了地點的就不留）
+// 第一站對第一站，最後一站對最後一站，中間的看日期
+function keepHowTo(group, items) {
+  for (var i = 0; i < items.length; i++) {
+    var old = null;
+    if (i === 0) {
+      old = group[0];
+    } else if (i === items.length - 1) {
+      old = group[group.length - 1];
+    } else {
+      for (var j = 1; j < group.length - 1; j++) {
+        if (group[j].date === items[i].date) old = group[j];
+      }
+    }
+    if (old && samePosition(old, items[i])) items[i].howTo = old.howTo;
+  }
+}
+
 function saveGroup(group, items, message, cost) {
   var onDone = function (data) {
     setData(data);
@@ -3080,6 +3121,7 @@ function saveGroup(group, items, message, cost) {
     fitPoints(items);
   };
   if (group) {
+    keepHowTo(group, items);
     call('replaceGroup', [state.tripId, group[0].linkId, items, cost], onDone);
   } else {
     call('saveItems', ['places', items, true, cost], onDone);

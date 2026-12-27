@@ -7,7 +7,7 @@
   // 每個分頁每一欄的顯示格式，跟真正的 Google Sheets 設定一樣
   var FORMATS = {
     '旅行': ['text', 'text', 'date', 'date', 'text', 'text', 'text'],
-    '地點': ['text', 'text', 'text', 'text', 'coord', 'coord', 'text', 'date', 'int', 'time', 'text', 'text', 'time'],
+    '地點': ['text', 'text', 'text', 'text', 'coord', 'coord', 'text', 'date', 'int', 'time', 'text', 'text', 'time', 'text'],
     '費用': ['text', 'text', 'date', 'text', 'text', 'money', 'text', 'text', 'money', 'text'],
     '行李': ['text', 'text', 'text', 'text', 'text', 'check']
   };
