@@ -671,6 +671,10 @@ var EN = {
   '走路': 'Walk',
   '開車／叫車': 'Drive / taxi',
   '大眾運輸': 'Public transport',
+  '混合': 'Mixed',
+  '叫車': 'Taxi',
+  '約 {n} 分鐘': 'about {n} min',
+  '公車時間可能估得太短，多留一點時間': 'The bus time may be too short. Allow extra time.',
   '推薦': 'Best',
   '要搭渡輪': 'includes a ferry',
   '算不出路線': 'No route found',
@@ -2591,6 +2595,7 @@ function infoRow(label, value) {
 
 // ---------- 怎麼去這一站（Google 自動算） ----------
 var WALK_MINUTES = 25; // 走路在這個時間以內，就推薦走路
+var TRANSIT_EXTRA_MINUTES = 20; // 大眾運輸比開車多花的時間在這以內，就推薦大眾運輸
 var routeResults = {}; // 算過的路線，再打開時不用重算
 
 function samePosition(a, b) {
@@ -2633,13 +2638,16 @@ function defaultRouteStart(place, stops) {
   }
 
   var index = stops.indexOf(place);
-  if (index < 1) return null;
-  var before = stops[index - 1];
+  // 上一站沒有座標的話（例如還沒決定哪一間咖啡店），就再往前找一站
+  index = index - 1;
+  while (index >= 0 && !hasCoords(stops[index])) index = index - 1;
+  if (index < 0) return null;
+  var before = stops[index];
   var hotel = stops[stops.length - 1];
   if (!isHotelNight(hotel)) return before;
   // 搭飛機到的那天，通常先去飯店放行李再出門：飯店從機場出發，其他地方從飯店出發
   if (place === hotel) {
-    for (var j = index - 1; j >= 0; j--) {
+    for (var j = index; j >= 0; j--) {
       if (stops[j].date === place.date && isGroupTransport(stops[j])) return stops[j];
     }
   } else if (place.category !== '交通' && isLongTransport(before)) {
@@ -2680,12 +2688,14 @@ function loadRoutes(id) {
   var place = findById(state.places, id);
   var start = findById(state.places, select.value);
   if (!place || !start) return;
-  var time = isHotelNight(place) ? '' : place.time; // 住宿的時間是最早入住時間，不是到達時間
+  var time = place.time;
+  // 住宿的時間是最早入住時間，不是到達時間，改用上一站結束的時間
+  if (isHotelNight(place)) time = start.endTime > start.time ? start.endTime : start.time;
   var key = [start.lat, start.lng, place.lat, place.lng, place.date, time, LANG].join('_');
   var list = document.getElementById('route-list');
   list.setAttribute('data-key', key);
   if (routeResults[key]) {
-    list.innerHTML = renderRoutes(routeResults[key], start, place);
+    list.innerHTML = renderRoutes(routeResults[key], start, place, time);
     return;
   }
   list.innerHTML = '<div class="muted">' + t('計算中…') + '</div>';
@@ -2698,7 +2708,7 @@ function loadRoutes(id) {
   google.script.run
     .withSuccessHandler(function (routes) {
       routeResults[key] = routes;
-      show(renderRoutes(routes, start, place));
+      show(renderRoutes(routes, start, place, time));
     })
     .withFailureHandler(function () {
       show('<div class="muted">' + t('現在算不出來，請稍後再試。') + '</div>');
@@ -2706,18 +2716,41 @@ function loadRoutes(id) {
     .getRoutes({ lat: start.lat, lng: start.lng }, { lat: place.lat, lng: place.lng }, place.date, time, LANG);
 }
 
-function renderRoutes(routes, start, place) {
-  var walking = routes.walking;
-  var driving = routes.driving;
-  var best = 'driving';
-  if (walking && (walking.minutes <= WALK_MINUTES || !driving)) best = 'walking';
-  if (!walking && !driving) best = 'transit';
-  if (walking && walking.minutes > 60 && driving) walking = null; // 太遠就不顯示走路
+// 推薦哪一種：近的走路；大眾運輸方便就搭大眾運輸；再來是混合；都不方便才叫車
+function chooseRoute(routes, start, place, time) {
+  var transit = routes.transit;
+  if (routes.walking && routes.walking.minutes <= WALK_MINUTES) return 'walking';
+  if (!routes.driving) return transit ? 'transit' : 'walking';
 
-  var html = '';
-  if (walking) html += renderRoute('walking', '🚶 ' + t('走路'), walking, best, start, place);
-  if (driving) html += renderRoute('driving', '🚗 ' + t('開車／叫車'), driving, best, start, place);
-  if (routes.transit) html += renderRoute('transit', '🚌 ' + t('大眾運輸'), routes.transit, best, start, place);
+  // 深夜還是叫車比較安全
+  if (time && (time >= '22:00' || time < '06:00')) return 'driving';
+  var limit = routes.driving.minutes + TRANSIT_EXTRA_MINUTES;
+  if (transit && transit.minutes <= limit && transit.lines.length <= 2 && transit.walkMinutes <= 20) return 'transit';
+  // 去機場或車站通常有大行李，不推薦換來換去
+  var luggage = isLongTransport(start) || isLongTransport(place);
+  if (routes.mixed && routes.mixed.minutes <= limit && !luggage) return 'mixed';
+  return 'driving';
+}
+
+function renderRoutes(routes, start, place, time) {
+  var best = chooseRoute(routes, start, place, time);
+  var cards = {};
+  if (routes.walking && (best === 'walking' || routes.walking.minutes <= 60)) { // 太遠就不顯示走路
+    cards.walking = renderRoute('walking', '🚶 ' + t('走路'), routes.walking, best, start, place);
+  }
+  if (routes.transit && routes.driving) {
+    // 公車比開車還快，通常是 Google 的公車資料不準
+    routes.transit.tooFast = routes.transit.busOnly && routes.transit.minutes < routes.driving.minutes;
+  }
+  if (routes.transit) cards.transit = renderRoute('transit', '🚌 ' + t('大眾運輸'), routes.transit, best, start, place);
+  if (routes.mixed) cards.mixed = renderMixedRoute(routes.mixed, best, start);
+  if (routes.driving) cards.driving = renderRoute('driving', '🚗 ' + t('開車／叫車'), routes.driving, best, start, place);
+
+  // 推薦的排最前面
+  var html = cards[best] || '';
+  for (var mode in cards) {
+    if (mode !== best) html += cards[mode];
+  }
   if (html === '') html = '<div class="muted">' + t('算不出路線') + '</div>';
   else html += '<div class="muted" style="margin-top:6px">' + t('Google 估計的時間，沒有算塞車。點一下看詳細路線。') + '</div>';
   // 不填起點的話，Google 地圖會用手機現在的位置
@@ -2727,14 +2760,34 @@ function renderRoutes(routes, start, place) {
 }
 
 function renderRoute(mode, title, route, best, start, place) {
-  var html = '<a class="route' + (mode === best ? ' best' : '') + '" target="_blank" href="' + esc(googleDirectionsUrl(start, place, mode)) + '">';
-  html += '<b>' + title + '</b> ' + esc(route.duration) + ' · ' + esc(route.distance);
-  if (mode === best) html += '<span class="best-badge">' + t('推薦') + '</span>';
+  var html = routeCardStart(mode, title, best, googleDirectionsUrl(start, place, mode), esc(route.duration) + ' · ' + esc(route.distance));
   if (route.ferry) html += '<div class="muted">⛴ ' + t('要搭渡輪') + '</div>';
   for (var i = 0; i < route.lines.length; i++) {
     html += '<div class="muted">' + esc(route.lines[i]) + '</div>';
   }
+  if (route.tooFast) html += '<div class="muted">⚠️ ' + t('公車時間可能估得太短，多留一點時間') + '</div>';
   return html + '</a>';
+}
+
+// 混合走法：點下去看第一段（怎麼到車站）
+function renderMixedRoute(mixed, best, start) {
+  var url = googleDirectionsUrl(start, mixed.ride.from, mixed.before.mode);
+  var html = routeCardStart('mixed', '🔀 ' + t('混合'), best, url, t('約 {n} 分鐘', { n: mixed.minutes }));
+  html += '<div class="muted">1. ' + shortRouteText(mixed.before) + '</div>';
+  html += '<div class="muted">2. ' + esc(mixed.ride.line) + ' ' + t('約 {n} 分鐘', { n: mixed.ride.minutes }) + '</div>';
+  html += '<div class="muted">3. ' + shortRouteText(mixed.after) + '</div>';
+  return html + '</a>';
+}
+
+function shortRouteText(route) {
+  return t(route.mode === 'walking' ? '走路' : '叫車') + ' ' + t('約 {n} 分鐘', { n: route.minutes });
+}
+
+function routeCardStart(mode, title, best, url, text) {
+  var html = '<a class="route' + (mode === best ? ' best' : '') + '" target="_blank" href="' + esc(url) + '">';
+  html += '<b>' + title + '</b> ' + text;
+  if (mode === best) html += '<span class="best-badge">' + t('推薦') + '</span>';
+  return html;
 }
 
 function googleDirectionsUrl(start, place, mode) {

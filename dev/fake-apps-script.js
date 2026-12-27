@@ -384,12 +384,12 @@
           var km = Math.sqrt(Math.pow(from[0] - to[0], 2) + Math.pow(from[1] - to[1], 2)) * 111;
           var speed = { walking: 12, driving: 2, transit: 3 }[mode];
           var minutes = Math.round(km * speed) + 1;
-          var step = {};
+          var step = { duration: { value: minutes * 60 } };
           if (mode === 'transit') {
             step.transit_details = {
-              line: { short_name: '7', vehicle: { name: '公車' } },
-              departure_stop: { name: 'A 站' },
-              arrival_stop: { name: 'B 站' }
+              line: { short_name: '7', vehicle: { name: '公車', type: 'BUS' } },
+              departure_stop: { name: 'A 站', location: { lat: from[0] + 0.05, lng: from[1] } },
+              arrival_stop: { name: 'B 站', location: { lat: to[0], lng: to[1] } }
             };
           }
           return {

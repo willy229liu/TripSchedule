@@ -612,12 +612,12 @@ function findPlaceName(result, query) {
 
 // ---------- 怎麼去下一站 ----------
 
-// 用 Google 內建的路線服務，算走路、開車和大眾運輸各要多久，不需要 API key
+// 用 Google 內建的路線服務，算走路、開車、大眾運輸和混合（叫車＋大眾運輸）各要多久，不需要 API key
 // from、to 例如 { lat: '20.66', lng: '-105.24' }
 // date、time 是排定到達的當地時間：大眾運輸照這個時間查班次；沒填或已經過了，就查現在的班次
 function getRoutes(from, to, date, time, lang) {
   var cache = CacheService.getScriptCache();
-  var key = 'route_' + [from.lat, from.lng, to.lat, to.lng, date, time, lang].join('_');
+  var key = 'route3_' + [from.lat, from.lng, to.lat, to.lng, date, time, lang].join('_');
   var saved = cache.get(key);
   if (saved) return JSON.parse(saved);
 
@@ -631,8 +631,13 @@ function getRoutes(from, to, date, time, lang) {
   var routes = {
     walking: findRoute(from, to, 'walking', null, lang),
     driving: findRoute(from, to, 'driving', null, lang),
-    transit: findRoute(from, to, 'transit', arrival, lang)
+    transit: findRoute(from, to, 'transit', arrival, lang),
+    mixed: null
   };
+  // 開車超過 30 分鐘的才算混合，近的直接叫車就好
+  if (routes.transit && routes.driving && routes.driving.minutes > 30) {
+    routes.mixed = findMixedRoute(from, to, routes.transit.ride, lang);
+  }
   cache.put(key, JSON.stringify(routes), 21600);
   return routes;
 }
@@ -651,13 +656,28 @@ function findRoute(from, to, mode, arrival, lang) {
   var leg = response.routes[0].legs[0];
   var lines = [];
   var ferry = false;
+  var walkSeconds = 0;
+  var busOnly = true;
+  var ride = null; // 搭最久的那一段
   for (var i = 0; i < leg.steps.length; i++) {
     var step = leg.steps[i];
     if (step.maneuver === 'ferry') ferry = true;
+    if (step.travel_mode === 'WALKING') walkSeconds += step.duration.value;
     if (step.transit_details) {
       var transit = step.transit_details;
-      lines.push(transit.line.vehicle.name + ' ' + (transit.line.short_name || transit.line.name || '') +
-        '（' + transit.departure_stop.name + ' → ' + transit.arrival_stop.name + '）');
+      var line = transit.line.vehicle.name + ' ' + (transit.line.short_name || transit.line.name || '') +
+        '（' + transit.departure_stop.name + ' → ' + transit.arrival_stop.name + '）';
+      var minutes = Math.round(step.duration.value / 60);
+      lines.push(line);
+      if (transit.line.vehicle.type !== 'BUS') busOnly = false;
+      if (!ride || minutes > ride.minutes) {
+        ride = {
+          line: line,
+          minutes: minutes,
+          from: transit.departure_stop.location,
+          to: transit.arrival_stop.location
+        };
+      }
     }
   }
   // 附近沒有公車或地鐵時，Google 會叫你全部用走的，這種不算大眾運輸
@@ -667,8 +687,35 @@ function findRoute(from, to, mode, arrival, lang) {
     duration: leg.duration.text,
     distance: leg.distance.text,
     ferry: ferry,
-    lines: lines
+    lines: lines,
+    walkMinutes: Math.round(walkSeconds / 60),
+    busOnly: busOnly,
+    ride: ride
   };
+}
+
+// 混合：叫車（或走路）到車站 → 搭最久的那一段 → 叫車（或走路）到目的地
+function findMixedRoute(from, to, ride, lang) {
+  var before = findShortRoute(from, ride.from, lang);
+  var after = findShortRoute(ride.to, to, lang);
+  if (!before || !after) return null;
+  // 兩頭都走路就是一般的大眾運輸；兩頭都要叫車太麻煩，不如直接叫車
+  if (before.mode === after.mode) return null;
+  return {
+    minutes: before.minutes + ride.minutes + after.minutes + 10, // 多算 10 分鐘等車和換車
+    before: before,
+    ride: ride,
+    after: after
+  };
+}
+
+// 車站前後的短程：走路 15 分鐘以內就走路，不然叫車
+function findShortRoute(from, to, lang) {
+  var walking = findRoute(from, to, 'walking', null, lang);
+  if (walking && walking.minutes <= 15) return { mode: 'walking', minutes: walking.minutes };
+  var driving = findRoute(from, to, 'driving', null, lang);
+  if (driving) return { mode: 'driving', minutes: driving.minutes };
+  return null;
 }
 
 // ---------- 同步到 Google 日曆 ----------
