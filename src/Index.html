@@ -2799,15 +2799,15 @@ function renderRoutes(routes, start, place, time) {
   if (place.howTo) best = ''; // 有自己填的走法，就不另外推薦
   var cards = {};
   if (routes.walking && (best === 'walking' || routes.walking.minutes <= 60)) { // 太遠就不顯示走路
-    cards.walking = renderRoute('walking', '🚶 ' + t('走路'), routes.walking, best, start, place);
+    cards.walking = renderRoute('walking', '🚶 ' + t('走路'), routes.walking, best, googleDirectionsUrl(start, place, 'walking'));
   }
   if (routes.transit && routes.driving) {
     // 公車比開車還快，通常是 Google 的公車資料不準
     routes.transit.tooFast = routes.transit.busOnly && routes.transit.minutes < routes.driving.minutes;
   }
-  if (routes.transit) cards.transit = renderRoute('transit', '🚌 ' + t('大眾運輸'), routes.transit, best, start, place);
+  if (routes.transit) cards.transit = renderRoute('transit', '🚌 ' + t('大眾運輸'), routes.transit, best, transitUrl(start, place, time));
   if (routes.mixed) cards.mixed = renderMixedRoute(routes.mixed, best, start);
-  if (routes.driving) cards.driving = renderRoute('driving', '🚗 ' + t('開車／叫車'), routes.driving, best, start, place);
+  if (routes.driving) cards.driving = renderRoute('driving', '🚗 ' + t('開車／叫車'), routes.driving, best, googleDirectionsUrl(start, place, 'driving'));
 
   // 推薦的排最前面
   var html = cards[best] || '';
@@ -2822,8 +2822,8 @@ function renderRoutes(routes, start, place, time) {
   return html;
 }
 
-function renderRoute(mode, title, route, best, start, place) {
-  var html = routeCardStart(mode, title, best, googleDirectionsUrl(start, place, mode), esc(route.duration) + ' · ' + esc(route.distance));
+function renderRoute(mode, title, route, best, url) {
+  var html = routeCardStart(mode, title, best, url, esc(route.duration) + ' · ' + esc(route.distance));
   if (route.ferry) html += '<div class="muted">⛴ ' + t('要搭渡輪') + '</div>';
   for (var i = 0; i < route.lines.length; i++) {
     html += '<div class="muted">' + esc(route.lines[i]) + '</div>';
@@ -2856,6 +2856,17 @@ function routeCardStart(mode, title, best, url, text) {
 function googleDirectionsUrl(start, place, mode) {
   return 'https://www.google.com/maps/dir/?api=1&origin=' + start.lat + ',' + start.lng +
     '&destination=' + place.lat + ',' + place.lng + '&travelmode=' + mode;
+}
+
+// 大眾運輸的連結帶上抵達時間，打開地圖才會跟這裡算的一樣，不會變成「現在出發」
+// Google 沒有公開這種寫法，data 是照 Google 地圖自己的網址組的
+function transitUrl(start, place, time) {
+  var arrive = new Date(place.date + 'T' + time);
+  // 沒有時間或時間已經過了，就用一般的連結
+  if (!(arrive > new Date())) return googleDirectionsUrl(start, place, 'transit');
+  var seconds = Date.parse(place.date + 'T' + time + 'Z') / 1000; // Google 要的是當地時間，不用換時區
+  return 'https://www.google.com/maps/dir/' + start.lat + ',' + start.lng + '/' + place.lat + ',' + place.lng +
+    '/data=!4m6!4m5!2m3!6e1!7e2!8j' + seconds + '!3e3';
 }
 
 // ---------- 地點表單 ----------
