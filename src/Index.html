@@ -172,6 +172,7 @@
     .day-head a { font-size: 13px; color: #2b6cb0; text-decoration: none; white-space: nowrap; }
 
     .drop { min-height: 44px; padding: 6px 0 0 0; border-radius: 8px; }
+    .add-day { display: block; width: 100%; padding: 9px; border: 1px dashed #9ca3af; border-radius: 10px; background: none; color: #2b6cb0; font: inherit; font-size: 14px; }
     .drop.over { background: #eef5fd; outline: 2px dashed #2b6cb0; }
     .drop .hint { color: #9ca3af; font-size: 13px; padding: 10px; text-align: center; }
 
@@ -295,6 +296,46 @@
     #modal h2 { margin: 0 0 12px; font-size: 18px; }
     .field { margin-bottom: 10px; }
     .field label.top { display: block; font-size: 13px; color: #4b5563; margin-bottom: 4px; }
+    .field.half { display: inline-block; width: calc(50% - 4px); vertical-align: top; }
+    .field.half + .field.half { margin-left: 8px; }
+    /* 時間軸：1 分鐘 = 1px，左右滑動 */
+    .timeline { overflow-x: auto; border: 1px solid #d1d5db; border-radius: 8px; margin-bottom: 6px; -webkit-overflow-scrolling: touch; }
+    .tl-track {
+      position: relative;
+      width: 1440px;
+      height: 104px;
+      cursor: pointer;
+      user-select: none;
+      -webkit-user-select: none;
+      background: repeating-linear-gradient(to right, #d1d5db 0, #d1d5db 1px, #fff 1px, #fff 30px, #f3f4f6 30px, #f3f4f6 31px, #fff 31px, #fff 60px);
+    }
+    .tl-hour { position: absolute; top: 2px; padding-left: 4px; font-size: 11px; color: #6b7280; }
+    .tl-others { position: absolute; left: 0; top: 20px; }
+    .tl-others div {
+      position: absolute;
+      height: 26px;
+      line-height: 26px;
+      padding: 0 4px;
+      font-size: 11px;
+      color: #374151;
+      background: rgba(156, 163, 175, 0.35);
+      border-left: 3px solid #9ca3af;
+      border-radius: 4px;
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+      pointer-events: none;
+    }
+    /* touch-action: none = 手指拖方塊時，不會變成捲動畫面 */
+    .tl-me { position: absolute; top: 54px; height: 42px; background: #2b6cb0; color: #fff; border-radius: 8px; cursor: grab; touch-action: none; }
+    .tl-me b { display: flex; align-items: center; justify-content: center; height: 42px; font-size: 12px; line-height: 16px; white-space: pre; overflow: hidden; pointer-events: none; }
+    .tl-me i { position: absolute; top: 0; bottom: 0; width: 24px; cursor: ew-resize; touch-action: none; }
+    .tl-me i[data-edge=start] { left: -14px; }
+    .tl-me i[data-edge=end] { right: -14px; }
+    .tl-me i::after { content: ''; position: absolute; top: 15px; left: 8px; width: 12px; height: 12px; border: 2px solid #2b6cb0; border-radius: 50%; background: #fff; }
+    .tl-me i[data-edge=end]::after { left: 4px; }
+    .tl-me.no-end { background: linear-gradient(to right, #2b6cb0, #7fb0e0); }
+    .tl-me.no-end i[data-edge=start], .tl-me.point i { display: none; }
     .checks { display: flex; flex-wrap: wrap; gap: 6px; }
     .checks label { display: flex; align-items: center; gap: 4px; border: 1px solid #d1d5db; border-radius: 16px; padding: 5px 10px; }
     .modal-buttons { display: flex; gap: 8px; margin-top: 14px; }
@@ -525,6 +566,7 @@ var EN = {
   '搜尋地點，例如：淺草寺': 'Search a place, e.g. Golden Gate Bridge',
   '搜尋': 'Search',
   '＋ 手動新增地點': '＋ Add place by hand',
+  '＋ 新增行程': '＋ Add a stop',
   '＋ 交通（起點→終點）': '＋ Transport (from → to)',
   '＋ 住宿（多晚）': '＋ Hotel (nights)',
   '正在載入行程…': 'Loading the trip…',
@@ -700,6 +742,10 @@ var EN = {
   '新增地點': 'New place',
   '名稱': 'Name',
   '哪一天': 'Day',
+  '例如：淺草寺': 'e.g. Golden Gate Bridge',
+  '按「搜尋」選好地點，才會顯示在地圖上；只打名稱也可以': 'Search and pick a place to show it on the map. A name alone also works.',
+  '點一下選時間，拖藍色方塊可以改。灰色是當天其他行程。': 'Tap to set the time, drag the blue block to change it. Gray blocks are other stops that day.',
+  '清除時間': 'Clear time',
   '開始時間': 'Start time',
   '不填時間的話，會放在當天最後面的「候補行程」': 'Without a time, it goes to “Optional stops” at the end of the day',
   '結束時間': 'End time',
@@ -719,6 +765,8 @@ var EN = {
   '飯店': 'Hotel',
   '例如：Motel 6 San Diego Airport': 'e.g. Motel 6 San Diego Airport',
   '入住日期': 'Check-in date',
+  '入住時間軸': 'Check-in timeline',
+  '退房時間軸': 'Check-out timeline',
   '入住時間': 'Check-in time',
   '退房日期': 'Check-out date',
   '住幾晚就會在那幾天都顯示，退房那天顯示在第一站': 'It shows on every night you stay. On check-out day it is the first stop.',
@@ -739,6 +787,8 @@ var EN = {
   '例如：芝加哥 歐海爾機場': 'e.g. Chicago O’Hare Airport',
   '出發日期': 'Departure date',
   '出發時間': 'Departure time',
+  '出發時間軸': 'Departure timeline',
+  '抵達時間軸': 'Arrival timeline',
   '終點': 'To',
   '例如：聖地牙哥國際機場': 'e.g. San Diego International Airport',
   '抵達日期': 'Arrival date',
@@ -1531,7 +1581,11 @@ function renderDayBlock(date, title, dateText, color) {
       html += renderPlaceCard(candidates[c], t('候'), CANDIDATE_COLOR);
     }
   }
-  html += '</div></div>';
+  html += '</div>';
+  if (date !== '') {
+    html += '<button type="button" class="add-day" onclick="openPlaceForm(null, \'' + date + '\')">' + t('＋ 新增行程') + '</button>';
+  }
+  html += '</div>';
   return html;
 }
 
@@ -2392,9 +2446,11 @@ function openForm(options) {
     var field = options.fields[i];
     var value = values[field.key];
     if (value === undefined || value === null) value = '';
-    html += '<div class="field"><label class="top">' + esc(t(field.label)) + (field.required ? ' *' : '') + '</label>';
+    html += '<div class="field' + (field.half ? ' half' : '') + '"><label class="top">' + esc(t(field.label)) + (field.required ? ' *' : '') + '</label>';
 
-    if (field.type === 'select') {
+    if (field.type === 'timeline') {
+      html += renderTimeline(field);
+    } else if (field.type === 'select') {
       html += '<select name="' + field.key + '">';
       for (var j = 0; j < field.options.length; j++) {
         var option = field.options[j];
@@ -2441,6 +2497,11 @@ function openForm(options) {
 
   document.getElementById('modal-sheet').innerHTML = html;
   document.getElementById('modal').classList.add('show');
+  var timelines = timelineFields();
+  for (var n = 0; n < timelines.length; n++) {
+    drawTimeline(timelines[n]);
+    scrollTimeline(timelines[n]);
+  }
 }
 
 function closeForm() {
@@ -2454,6 +2515,7 @@ function formSave() {
   var values = {};
   for (var i = 0; i < formState.fields.length; i++) {
     var field = formState.fields[i];
+    if (field.type === 'timeline') continue; // 時間存在下面的時間輸入框裡
     if (field.type === 'checks') {
       var list = [];
       var boxes = sheet.querySelectorAll('input[name="' + field.key + '"]');
@@ -2493,6 +2555,215 @@ function formDelete() {
   if (!confirm(message)) return;
   formState.onDelete();
   closeForm();
+}
+
+// ---------- 時間軸 ----------
+// 表單裡一整天的橫條，1 分鐘 = 1px。藍色方塊是正在選的時間，灰色是當天其他行程。
+// 時間存在輸入框裡（field.start 和 field.end），時間軸只是讀它、改它。
+// 沒有 field.end 的，只選一個時間（例如出發時間）
+var timelineDrag = null;  // 正在拖的方塊
+var timelineDragEnd = 0;  // 上次拖完的時間
+
+function renderTimeline(field) {
+  var html = '<div class="timeline" data-key="' + field.key + '"><div class="tl-track">';
+  for (var h = 0; h < 24; h++) {
+    html += '<span class="tl-hour" style="left:' + h * 60 + 'px">' + h + ':00</span>';
+  }
+  html += '<div class="tl-others"></div>';
+  html += '<div class="tl-me"><i data-edge="start"></i><b></b><i data-edge="end"></i></div>';
+  html += '</div></div>';
+  html += '<div class="row"><div class="muted grow">' + t('點一下選時間，拖藍色方塊可以改。灰色是當天其他行程。') + '</div>';
+  html += '<button type="button" class="btn small" onclick="clearTimeline(\'' + field.key + '\')">' + t('清除時間') + '</button></div>';
+  return html;
+}
+
+function timelineFields() {
+  var list = [];
+  for (var i = 0; i < formState.fields.length; i++) {
+    if (formState.fields[i].type === 'timeline') list.push(formState.fields[i]);
+  }
+  return list;
+}
+
+function timelineField(key) {
+  var list = timelineFields();
+  for (var i = 0; i < list.length; i++) {
+    if (list[i].key === key) return list[i];
+  }
+  return null;
+}
+
+function timelineBox(field) {
+  return document.querySelector('#modal-sheet .timeline[data-key="' + field.key + '"]');
+}
+
+function formInput(name) {
+  return document.querySelector('#modal-sheet [name="' + name + '"]');
+}
+
+// '09:30' → 570
+function toMinutes(time) {
+  var parts = time.split(':');
+  return Number(parts[0]) * 60 + Number(parts[1]);
+}
+
+// 570 → '09:30'（最晚到 23:59）
+function toTime(minutes) {
+  if (minutes >= 1440) return '23:59';
+  var h = Math.floor(minutes / 60);
+  var m = minutes % 60;
+  return (h < 10 ? '0' : '') + h + ':' + (m < 10 ? '0' : '') + m;
+}
+
+// 一組交通的其中一站不能填結束時間，那一格會藏起來
+function hasEndField(field) {
+  return field.end && formInput(field.end).closest('.field').style.display !== 'none';
+}
+
+// 從輸入框讀時間，沒填就是 null
+function readTimeline(field) {
+  var times = { start: null, end: null };
+  var start = formInput(field.start).value;
+  if (start === '') return times;
+  times.start = toMinutes(start);
+  if (hasEndField(field)) {
+    var end = formInput(field.end).value;
+    if (end === '23:59') times.end = 1440;
+    else if (end > start) times.end = toMinutes(end);
+  }
+  return times;
+}
+
+function writeTimeline(field, start, end) {
+  formInput(field.start).value = start === null ? '' : toTime(start);
+  if (hasEndField(field)) formInput(field.end).value = end === null ? '' : toTime(end);
+  drawTimeline(field);
+}
+
+function clearTimeline(key) {
+  writeTimeline(timelineField(key), null, null);
+}
+
+function drawTimeline(field) {
+  var box = timelineBox(field);
+  var times = readTimeline(field);
+  var me = box.querySelector('.tl-me');
+  me.className = 'tl-me' + (hasEndField(field) ? '' : ' point') + (times.end === null ? ' no-end' : '');
+  me.style.display = times.start === null ? 'none' : '';
+  if (times.start !== null) {
+    me.style.left = times.start + 'px';
+    me.style.width = (times.end === null ? 60 : times.end - times.start) + 'px';
+    me.querySelector('b').textContent = toTime(times.start) + (times.end === null ? '' : '\n' + toTime(times.end));
+  }
+
+  // 當天其他行程
+  var date = formInput(field.day).value;
+  var list = date === '' ? [] : placesOfDay(date);
+  var html = '';
+  for (var i = 0; i < list.length; i++) {
+    var place = list[i];
+    if (!place.time || isHotelNight(place) || findById(field.skip, place.id)) continue;
+    var from = toMinutes(place.time);
+    var to = place.endTime ? toMinutes(place.endTime) : from + 60;
+    // 同一天出發和抵達的交通，畫到抵達為止
+    var group = groupOf(place);
+    var last = group[group.length - 1];
+    if (isGroupTransport(place) && place.id === group[0].id && last.date === date && last.time > place.time) to = toMinutes(last.time);
+    html += '<div style="left:' + from + 'px;width:' + (Math.min(to, 1440) - from) + 'px">' + esc(tr(place.name)) + '</div>';
+  }
+  box.querySelector('.tl-others').innerHTML = html;
+}
+
+// 捲到選好的時間；還沒選的話，捲到當天最後一個行程後面
+function scrollTimeline(field) {
+  var box = timelineBox(field);
+  var minutes = readTimeline(field).start;
+  if (minutes === null) {
+    var last = box.querySelector('.tl-others').lastElementChild;
+    minutes = last ? last.offsetLeft + last.offsetWidth : 540;
+  }
+  box.scrollLeft = minutes - 90;
+}
+
+// 手指或滑鼠在一天裡的第幾分鐘
+function pointerMinutes(event, box) {
+  return event.clientX - box.querySelector('.tl-track').getBoundingClientRect().left;
+}
+
+function setupTimelineEvents() {
+  var sheet = document.getElementById('modal-sheet');
+
+  // 點空白的地方：把時間移到那裡（對齊半小時），第一次點先給 1 小時
+  sheet.addEventListener('click', function (event) {
+    var box = event.target.closest('.timeline');
+    if (!box || event.target.closest('.tl-me') || Date.now() - timelineDragEnd < 300) return;
+    var field = timelineField(box.getAttribute('data-key'));
+    var times = readTimeline(field);
+    var length = times.end === null ? 60 : times.end - times.start;
+    var start = Math.floor(pointerMinutes(event, box) / 30) * 30;
+    start = Math.max(0, Math.min(start, 1440 - length));
+    var keepNoEnd = times.start !== null && times.end === null;
+    writeTimeline(field, start, keepNoEnd ? null : start + length);
+  });
+
+  // 拖方塊：拖中間是移動，拖兩邊的圓點是改開始或結束（對齊 15 分鐘）
+  sheet.addEventListener('pointerdown', function (event) {
+    if (!event.target.closest('.tl-me')) return;
+    var box = event.target.closest('.timeline');
+    var field = timelineField(box.getAttribute('data-key'));
+    var times = readTimeline(field);
+    timelineDrag = {
+      box: box,
+      field: field,
+      edge: event.target.getAttribute('data-edge'),
+      start: times.start,
+      end: times.end,
+      from: pointerMinutes(event, box)
+    };
+    event.target.setPointerCapture(event.pointerId);
+  });
+  sheet.addEventListener('pointermove', function (event) {
+    if (!timelineDrag) return;
+    var drag = timelineDrag;
+    var now = pointerMinutes(event, drag.box);
+    var moved = now - drag.from;
+    var start = drag.start;
+    var end = drag.end;
+    if (drag.edge === 'start') {
+      start = Math.round((drag.start + moved) / 15) * 15;
+      start = Math.max(0, Math.min(start, end - 15));
+    } else if (drag.edge === 'end') {
+      end = Math.round(((drag.end === null ? drag.start + 60 : drag.end) + moved) / 15) * 15;
+      end = Math.max(start + 15, Math.min(end, 1440));
+    } else {
+      var length = end === null ? 15 : end - start;
+      start = Math.round((drag.start + moved) / 15) * 15;
+      start = Math.max(0, Math.min(start, 1440 - length));
+      if (end !== null) end = start + length;
+    }
+    writeTimeline(drag.field, start, end);
+    // 拖到邊邊時，時間軸跟著捲
+    var box = drag.box;
+    if (now < box.scrollLeft + 20) box.scrollLeft = now - 20;
+    if (now > box.scrollLeft + box.clientWidth - 20) box.scrollLeft = now - box.clientWidth + 20;
+  });
+  function stopDrag() {
+    if (timelineDrag) timelineDragEnd = Date.now();
+    timelineDrag = null;
+  }
+  sheet.addEventListener('pointerup', stopDrag);
+  sheet.addEventListener('pointercancel', stopDrag);
+
+  // 直接改日期或時間的輸入框，時間軸也跟著變
+  sheet.addEventListener('change', function (event) {
+    if (!formState || !formState.fields) return;
+    var list = timelineFields();
+    for (var i = 0; i < list.length; i++) {
+      var name = event.target.name;
+      drawTimeline(list[i]);
+      if (name === list[i].day || name === list[i].start || name === list[i].end) scrollTimeline(list[i]);
+    }
+  });
 }
 
 // ---------- 旅行表單 ----------
@@ -2870,7 +3141,8 @@ function transitUrl(start, place, time) {
 }
 
 // ---------- 地點表單 ----------
-function openPlaceForm(place) {
+// place 是 null 就是新增；date 是要加到哪一天（可以不給）
+function openPlaceForm(place, date) {
   var trip = currentTrip();
   if (!trip) {
     toast(t('請先建立一個旅行'));
@@ -2885,7 +3157,7 @@ function openPlaceForm(place) {
   for (var j = 0; j < PLACE_CATEGORIES.length; j++) {
     categoryOptions.push({ value: PLACE_CATEGORIES[j], label: PLACE_CATEGORIES[j] });
   }
-  var values = place ? Object.assign({}, place, { date: dayOf(place) }) : { category: '景點', date: state.selectedDay || '' };
+  var values = place ? Object.assign({}, place, { date: dayOf(place) }) : { category: '景點', date: date || state.selectedDay || '' };
   var cost = costOfPlace(place);
   addCostValues(values, cost);
   var group = groupOf(place);
@@ -2898,16 +3170,24 @@ function openPlaceForm(place) {
       '<div class="muted" style="margin-top:6px">' + t('下面只改這一站（例如這天的時間或備註）。') + '</div>';
   }
 
+  var nameField = { key: 'name', label: '名稱', type: 'text', required: true };
+  if (!place) {
+    nameField.type = 'placeSearch'; // 新增時可以搜尋，選好就有地址和座標
+    nameField.placeholder = '例如：淺草寺';
+    nameField.help = '按「搜尋」選好地點，才會顯示在地圖上；只打名稱也可以';
+  }
+
   openForm({
     title: place ? '編輯地點' : '新增地點',
     values: values,
     intro: intro,
     deleteMessage: (group.length > 1 ? t('這站屬於一組（共 {n} 站），會整組一起刪除。', { n: group.length }) : '') + costDeleteNote(cost) + t('確定要刪除嗎？'),
     fields: [
-      { key: 'name', label: '名稱', type: 'text', required: true },
+      nameField,
       { key: 'date', label: '哪一天', type: 'select', options: dayOptions },
-      { key: 'time', label: '開始時間', type: 'time', help: '不填時間的話，會放在當天最後面的「候補行程」' },
-      { key: 'endTime', label: '結束時間', type: 'time', help: '可以不填。不填的話，同步到 Google 日曆時當作 1 小時' },
+      { key: 'timeline', label: '時間', type: 'timeline', day: 'date', start: 'time', end: 'endTime', skip: place ? [place] : [] },
+      { key: 'time', label: '開始時間', type: 'time', half: true, help: '不填時間的話，會放在當天最後面的「候補行程」' },
+      { key: 'endTime', label: '結束時間', type: 'time', half: true, help: '可以不填。不填的話，同步到 Google 日曆時當作 1 小時' },
       { key: 'category', label: '分類', type: 'select', options: categoryOptions },
       { key: 'address', label: '地址', type: 'text' },
       { key: 'howTo', label: '怎麼去', type: 'textarea', help: '可以不填。填了的話，資訊頁會先顯示你寫的走法，下面還是看得到 Google 算的路線' },
@@ -2918,13 +3198,15 @@ function openPlaceForm(place) {
       if (costError(v)) return costError(v);
       if (v.endTime && !v.time) return '要先填開始時間，才能填結束時間';
       if (v.endTime && v.endTime <= v.time) return '結束時間要比開始時間晚';
+      // 新增時 v.name 是搜尋選到的地點，編輯時只是文字
+      var spot = place ? { name: v.name, address: '', lat: place.lat, lng: place.lng } : v.name;
       var item = {
         id: place ? place.id : '',
         tripId: state.tripId,
-        name: v.name,
-        address: v.address,
-        lat: place ? place.lat : '',
-        lng: place ? place.lng : '',
+        name: spot.name,
+        address: v.address || spot.address,
+        lat: spot.lat,
+        lng: spot.lng,
         category: v.category,
         date: v.date,
         order: place ? place.order : placesOfDay(v.date).length + 1,
@@ -2938,7 +3220,7 @@ function openPlaceForm(place) {
       if (place && v.date !== dayOf(place)) {
         item.order = placesOfDay(v.date).length + 1;
       }
-      var newCost = costFromForm(v, cost, v.name, v.date, costCategoryOf(v.category));
+      var newCost = costFromForm(v, cost, spot.name, v.date, costCategoryOf(v.category));
       call('saveItem', ['places', item, newCost], setData);
     },
     onDelete: place ? function () {
@@ -2963,6 +3245,7 @@ function setupEndTimeField(inGroup) {
     } else {
       box.style.display = '';
     }
+    drawTimeline(timelineField('timeline'));
   }
   category.addEventListener('change', update);
   update();
@@ -3187,8 +3470,10 @@ function openHotelForm(group) {
     fields: [
       { key: 'hotel', label: '飯店', type: 'placeSearch', required: true, placeholder: '例如：Motel 6 San Diego Airport' },
       { key: 'checkIn', label: '入住日期', type: 'select', options: dayOptions },
+      { key: 'inTimeline', label: '入住時間軸', type: 'timeline', day: 'checkIn', start: 'checkInTime', skip: group || [] },
       { key: 'checkInTime', label: '入住時間', type: 'time' },
       { key: 'checkOut', label: '退房日期', type: 'select', options: dayOptions, help: '住幾晚就會在那幾天都顯示，退房那天顯示在第一站' },
+      { key: 'outTimeline', label: '退房時間軸', type: 'timeline', day: 'checkOut', start: 'checkOutTime', skip: group || [] },
       { key: 'checkOutTime', label: '退房時間', type: 'time' },
       { key: 'note', label: '備註', type: 'textarea', help: '例如：訂房代號' }
     ].concat(costFields()),
@@ -3280,9 +3565,11 @@ function openTransportForm(group) {
       { key: 'title', label: '班次／名稱', type: 'text', help: '例如：AA 2245 航班、新幹線 Hikari 503' },
       { key: 'from', label: '起點', type: 'placeSearch', required: true, placeholder: '例如：芝加哥 歐海爾機場' },
       { key: 'date', label: '出發日期', type: 'select', options: dayOptions },
+      { key: 'fromTimeline', label: '出發時間軸', type: 'timeline', day: 'date', start: 'fromTime', skip: group || [] },
       { key: 'fromTime', label: '出發時間', type: 'time' },
       { key: 'to', label: '終點', type: 'placeSearch', required: true, placeholder: '例如：聖地牙哥國際機場' },
       { key: 'toDate', label: '抵達日期', type: 'select', options: dayOptions, help: '紅眼班機或過夜火車，抵達日期選隔天' },
+      { key: 'toTimeline', label: '抵達時間軸', type: 'timeline', day: 'toDate', start: 'toTime', skip: group || [] },
       { key: 'toTime', label: '抵達時間', type: 'time' },
       { key: 'note', label: '備註', type: 'textarea', help: '例如：訂位代號' }
     ].concat(costFields()),
@@ -3673,6 +3960,7 @@ function start() {
   applyStaticText();
   loadMap();
   setupPlanEvents();
+  setupTimelineEvents();
 
   var tabButtons = document.querySelectorAll('.tabs button');
   for (var i = 0; i < tabButtons.length; i++) {
