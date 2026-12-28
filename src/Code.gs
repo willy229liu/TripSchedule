@@ -352,6 +352,7 @@ function toRow(tableName, item) {
 // 新增或修改一筆資料：有 id 就修改，沒有 id 就新增
 // cost：地點的費用（可以不給），會跟這個地點連在一起
 function saveItem(tableName, item, cost) {
+  if (tableName === 'places') fillCoords(item);
   return withLock(function () {
     var sheet = getSheet(tableName);
     var fields = TABLES[tableName].fields;
@@ -592,6 +593,19 @@ function searchPlaces(query, lang) {
     });
   }
   return list;
+}
+
+// 只填了地址、沒有座標的地點：用地址查座標，地圖上才看得到。查不到就照樣存檔
+function fillCoords(place) {
+  if (!place.address || place.lat || place.lng) return;
+  try {
+    var results = searchPlaces(place.address);
+    if (results.length === 0) return;
+    place.lat = results[0].lat;
+    place.lng = results[0].lng;
+  } catch (error) {
+    console.log('查座標失敗：' + error.message);
+  }
 }
 
 // 地點的名稱：結果裡有景點、建築物或公園的名字就用它，

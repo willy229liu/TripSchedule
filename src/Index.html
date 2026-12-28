@@ -743,7 +743,9 @@ var EN = {
   '名稱': 'Name',
   '哪一天': 'Day',
   '例如：淺草寺': 'e.g. Golden Gate Bridge',
-  '按「搜尋」選好地點，才會顯示在地圖上；只打名稱也可以': 'Search and pick a place to show it on the map. A name alone also works.',
+  '按「搜尋」選好地點，或在下面填地址，才會顯示在地圖上': 'Search and pick a place, or fill in the address below, to show it on the map.',
+  '座標': 'Coordinates',
+  '還沒有座標，所以地圖上看不到。按「編輯」填上完整地址再儲存，就會自動查。': 'No coordinates yet, so it is not on the map. Press “Edit”, fill in the full address and save to look them up.',
   '點一下選時間，拖藍色方塊可以改。灰色是當天其他行程。': 'Tap to set the time, drag the blue block to change it. Gray blocks are other stops that day.',
   '清除時間': 'Clear time',
   '開始時間': 'Start time',
@@ -2892,6 +2894,7 @@ function openPlaceInfo(id) {
   if (place.time) html += infoRow('時間', timeLabel(place));
   if (place.category) html += infoRow('分類', categoryLabel(place.category));
   html += infoRow('地址', tr(place.address));
+  if (!hasCoords(place)) html += infoRow('座標', t('還沒有座標，所以地圖上看不到。按「編輯」填上完整地址再儲存，就會自動查。'));
   html += infoRow('費用', costText);
   html += infoRow('備註', tr(place.note));
   html += renderRouteBox(place);
@@ -3174,7 +3177,7 @@ function openPlaceForm(place, date) {
   if (!place) {
     nameField.type = 'placeSearch'; // 新增時可以搜尋，選好就有地址和座標
     nameField.placeholder = '例如：淺草寺';
-    nameField.help = '按「搜尋」選好地點，才會顯示在地圖上；只打名稱也可以';
+    nameField.help = '按「搜尋」選好地點，或在下面填地址，才會顯示在地圖上';
   }
 
   openForm({
