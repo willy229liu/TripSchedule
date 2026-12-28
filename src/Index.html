@@ -252,7 +252,6 @@
     .plus { color: #047857; }
     .minus { color: #b91c1c; }
     .cost-day { cursor: default; margin-top: 16px; }
-    .cost-day .sum { margin-left: auto; white-space: nowrap; }
     .expense {
       display: flex;
       gap: 10px;
@@ -2345,17 +2344,13 @@ function renderCosts() {
   el.innerHTML = html;
 }
 
-// 費用列表裡每一天的標題：第幾天、日期、當天小計
+// 費用列表裡每一天的標題：第幾天、日期
 function costDayHead(date) {
-  var sum = 0;
-  for (var i = 0; i < state.expenses.length; i++) {
-    if (state.expenses[i].date === date) sum += toCents(state.expenses[i].amount);
-  }
   var html = '<div class="day-head cost-day" style="border-left-color:' + dayColor(date) + '">';
   var number = listDays(currentTrip()).indexOf(date) + 1; // 不在旅行日期裡的是 0，只顯示日期
   if (number > 0) html += '<span class="title">' + t('第 {n} 天', { n: number }) + '</span>';
   html += '<span class="date">' + (date ? esc(formatDay(date)) : t('沒填日期')) + '</span>';
-  return html + '<b class="sum">' + formatMoney(sum) + '</b></div>';
+  return html + '</div>';
 }
 
 // ================== 行李分頁 ==================
