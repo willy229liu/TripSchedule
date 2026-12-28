@@ -251,6 +251,8 @@
     .settle-card .note { font-size: 12px; color: #bfdbfe; margin-top: 8px; padding-top: 8px; border-top: 1px solid rgba(255, 255, 255, 0.15); }
     .plus { color: #047857; }
     .minus { color: #b91c1c; }
+    .cost-day { cursor: default; margin-top: 16px; }
+    .cost-day .sum { margin-left: auto; white-space: nowrap; }
     .expense {
       display: flex;
       gap: 10px;
@@ -665,6 +667,7 @@ var EN = {
   '所有支出都已結清': 'All expenses are settled',
   '已經扣掉「已收金額」，並把大家互相代墊的錢抵銷，用最少的轉帳次數算好。收到錢後，點開那筆支出填寫「已收金額」，這裡就會更新。': 'Money already received is taken out, and what people paid for each other is netted out, so this uses the fewest transfers. When you get paid, open that expense and fill in “Received”.',
   '支出分類': 'By category',
+  '沒填日期': 'No date',
   '全部費用': 'All expenses',
   '還沒有費用。': 'No expenses yet.',
   '{payer} 付款': 'paid by {payer}',
@@ -2317,9 +2320,11 @@ function renderCosts() {
   });
   for (var e = 0; e < sorted.length; e++) {
     var expense = sorted[e];
+    // 換到另一天時，先放那天的標題
+    if (e === 0 || expense.date !== sorted[e - 1].date) html += costDayHead(expense.date);
     html += '<div class="expense" onclick="openExpenseForm(\'' + esc(expense.id) + '\')">';
     html += '<div class="info"><div><b>' + esc(tr(expense.title)) + '</b> <span class="tag">' + esc(t(expense.category)) + '</span></div>';
-    html += '<div class="muted">' + esc(expense.date) + ' · ' + esc(t('{payer} 付款', { payer: expense.payer })) + ' · ' + esc(t('{people} 分攤', { people: expense.sharedBy || t('全部人') })) + '</div>';
+    html += '<div class="muted">' + esc(t('{payer} 付款', { payer: expense.payer })) + ' · ' + esc(t('{people} 分攤', { people: expense.sharedBy || t('全部人') })) + '</div>';
     var costPlace = costPlaceName(expense);
     if (costPlace) html += '<div class="muted">📍 ' + esc(costPlace) + '</div>';
     var info = splitExpense(expense, memberNames);
@@ -2338,6 +2343,19 @@ function renderCosts() {
   html += '</div>';
 
   el.innerHTML = html;
+}
+
+// 費用列表裡每一天的標題：第幾天、日期、當天小計
+function costDayHead(date) {
+  var sum = 0;
+  for (var i = 0; i < state.expenses.length; i++) {
+    if (state.expenses[i].date === date) sum += toCents(state.expenses[i].amount);
+  }
+  var html = '<div class="day-head cost-day" style="border-left-color:' + dayColor(date) + '">';
+  var number = listDays(currentTrip()).indexOf(date) + 1; // 不在旅行日期裡的是 0，只顯示日期
+  if (number > 0) html += '<span class="title">' + t('第 {n} 天', { n: number }) + '</span>';
+  html += '<span class="date">' + (date ? esc(formatDay(date)) : t('沒填日期')) + '</span>';
+  return html + '<b class="sum">' + formatMoney(sum) + '</b></div>';
 }
 
 // ================== 行李分頁 ==================
