@@ -900,7 +900,18 @@ function numberLocale() {
 }
 
 function hasChinese(text) {
-  return /[㐀-鿿]/.test(String(text || ''));
+  return countChinese(text) > 0;
+}
+
+function countChinese(text) {
+  var found = String(text || '').match(/[㐀-鿿]/g);
+  return found ? found.length : 0;
+}
+
+// 中文字少了一半以上才算翻好
+function isTranslated(from, to) {
+  if (!to) return false;
+  return countChinese(to) * 2 < countChinese(from);
 }
 
 // 網頁上固定的文字（有 data-t、data-tt、data-tp 的元素）換成目前的語言
@@ -953,7 +964,10 @@ function setLanguage(lang) {
 function readSavedTranslations() {
   try {
     var saved = JSON.parse(localStorage.getItem('translations_en') || '{}');
-    if (saved && typeof saved === 'object') state.translations = saved;
+    if (!saved) return;
+    for (var text in saved) {
+      if (isTranslated(text, saved[text])) state.translations[text] = saved[text]; // 沒翻好的不要，會再翻一次
+    }
   } catch (e) {}
 }
 
@@ -985,8 +999,11 @@ function loadTranslations() {
   for (var n = 0; n < texts.length; n++) translating[texts[n]] = true;
   google.script.run
     .withSuccessHandler(function (result) {
-      for (var a = 0; a < texts.length; a++) delete translating[texts[a]];
-      for (var text in result) state.translations[text] = result[text];
+      // 沒翻成功的留在 translating 裡，這次就不再試，重新打開網頁才再翻
+      for (var text in result) {
+        state.translations[text] = result[text];
+        delete translating[text];
+      }
       try {
         localStorage.setItem('translations_en', JSON.stringify(state.translations));
       } catch (e) {}
@@ -1052,7 +1069,9 @@ function loadAskTexts(texts, code) {
   if (todo.length === 0) return;
   google.script.run
     .withSuccessHandler(function (result) {
-      for (var text in result) askTranslations[code][text] = result[text];
+      for (var j = 0; j < todo.length; j++) {
+        askTranslations[code][todo[j]] = result[todo[j]] || todo[j]; // 沒翻成功就先顯示原文
+      }
       if (askPlace) renderAskCard(); // 卡片已經關掉就不用畫
     })
     .withFailureHandler(function () {

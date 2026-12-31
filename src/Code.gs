@@ -82,6 +82,7 @@ function doGet(e) {
 // 用 Google 翻譯把行程內容（地點名稱、備註…）翻成英文
 // target 可以是 'en'（英文，預設）或 'es'（西班牙文，問路卡用）
 // 回傳 { 原本的文字: 翻好的文字 }。翻過的放在快取 6 小時，不用每次重翻
+// 沒翻成功的不會放進去，網頁先顯示原文，下次打開再試
 function translateTexts(texts, target) {
   if (target !== 'es') target = 'en';
   var cache = CacheService.getScriptCache();
@@ -93,7 +94,7 @@ function translateTexts(texts, target) {
   var saved = cache.getAll(keys);
   var todo = [];
   for (var j = 0; j < texts.length; j++) {
-    if (saved[keys[j]] !== undefined) {
+    if (isTranslated(texts[j], saved[keys[j]])) {
       result[texts[j]] = saved[keys[j]];
     } else {
       todo.push(texts[j]);
@@ -120,6 +121,7 @@ function translateTexts(texts, target) {
   for (var c = 0; c < chunks.length; c++) {
     var english = translateBatch(chunks[c], target);
     for (var m = 0; m < chunks[c].length; m++) {
+      if (!isTranslated(chunks[c][m], english[m])) continue;
       result[chunks[c][m]] = english[m];
       toSave[translationKey(chunks[c][m], target)] = english[m];
     }
@@ -130,32 +132,46 @@ function translateTexts(texts, target) {
   return result;
 }
 
-// 一批文字一行一個，一起翻；翻完的行數對不上的話，改成一個一個翻
+// 一批文字一行一個，一起翻；沒翻好的（或行數對不上時）再一個一個翻
+// 直接告訴 Google 原文是中文。讓它自己猜的話，夾很多西文的句子會被當成西文，中文就沒翻
 function translateBatch(texts, target) {
   var lines = [];
   for (var i = 0; i < texts.length; i++) {
     lines.push(String(texts[i]).replace(/\s*\n\s*/g, ' '));
   }
+  var list = [];
   try {
-    var parts = LanguageApp.translate(lines.join('\n'), '', target).split('\n');
-    if (parts.length === lines.length) {
-      var list = [];
-      for (var j = 0; j < parts.length; j++) {
-        list.push(parts[j].trim());
-      }
-      return list;
-    }
-  } catch (e) {}
+    list = LanguageApp.translate(lines.join('\n'), 'zh-TW', target).split('\n');
+  } catch (e) {
+    console.error('整批翻譯失敗：' + e);
+  }
+  if (list.length !== lines.length) list = [];
 
-  var single = [];
   for (var k = 0; k < lines.length; k++) {
+    if (isTranslated(lines[k], list[k])) {
+      list[k] = list[k].trim();
+      continue;
+    }
     try {
-      single.push(LanguageApp.translate(lines[k], '', target));
+      Utilities.sleep(200); // 太快的話 Google 會拒絕
+      list[k] = LanguageApp.translate(lines[k], 'zh-TW', target);
     } catch (e) {
-      single.push(texts[k]);
+      console.error('單句翻譯失敗：' + e);
+      list[k] = '';
     }
   }
-  return single;
+  return list;
+}
+
+function countChinese(text) {
+  var found = String(text || '').match(/[\u3400-\u9fff]/g);
+  return found ? found.length : 0;
+}
+
+// 中文字少了一半以上才算翻好（有些店名可能還會留一兩個中文字）
+function isTranslated(from, to) {
+  if (!to) return false;
+  return countChinese(to) * 2 < countChinese(from);
 }
 
 // 快取的 key 不能太長，所以用文字算出一個短的代號

@@ -329,13 +329,13 @@
     }
   };
 
-  // 本地預覽沒有 Google 翻譯：每一行前面加「EN:」假裝翻好了
+  // 本地預覽沒有 Google 翻譯：每一行前面加「EN:」、中文換成 word，假裝翻好了
   window.LanguageApp = {
     translate: function (text, from, to) {
       var lines = String(text).split('\n');
       var result = [];
       for (var i = 0; i < lines.length; i++) {
-        result.push(String(to).toUpperCase() + ': ' + lines[i]);
+        result.push(String(to).toUpperCase() + ': ' + lines[i].replace(/[\u3400-\u9fff]+/g, 'word'));
       }
       return result.join('\n');
     }
